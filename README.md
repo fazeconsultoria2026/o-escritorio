@@ -1,0 +1,19 @@
+# O Escritório
+
+Plataforma de gestão para negócios e profissionais de diferentes segmentos, com lançamento planejado em Garanhuns/PE.
+
+Este repositório reúne a aplicação web inicial, o núcleo multiempresa do banco Supabase e materiais de planejamento. A interface inclui autenticação por e-mail, cadastro de organização e funil de oportunidades.
+
+Ainda é um protótipo em desenvolvimento. A migração do banco precisa ser aplicada em um projeto Supabase de desenvolvimento antes dos fluxos de CRM funcionarem. Não use dados reais de clientes nesta etapa.
+
+## Executar localmente
+
+Requer Node.js e npm instalados.
+
+1. Instale as dependências com `npm install`.
+2. Copie `.env.example` para `.env.local` e preencha o endereço e a chave pública do projeto Supabase.
+3. Inicie com `npm run dev`.
+
+O arquivo `.env.local` é ignorado pelo Git. Nunca coloque chaves `sb_secret_` ou `service_role` em variáveis `VITE_` ou no código do navegador.
+
+Leia [`supabase/README.md`](supabase/README.md) antes de aplicar a migração. Os materiais de mercado e simulação estão em [`outputs/`](outputs/).
