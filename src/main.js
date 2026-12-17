@@ -165,7 +165,6 @@ async function updateRecoveredPassword(event) {
   message('Senha atualizada. Entre usando sua nova senha.', 'success')
 }
 
-
 async function authenticate(event) {
   event.preventDefault()
   const form = new FormData(event.currentTarget)
@@ -387,7 +386,7 @@ function renderWorkspace() {
       <section class="partners-panel" id="partners"><div class="panel-heading"><div><h2>Rede de parceiros</h2><p>Encontre serviços dentro do ecossistema e apresente sua própria organização</p></div><button class="button primary" id="manage-partner-profile" ${['owner','admin'].includes(state.role) ? '' : 'disabled'}>${state.ownPartnerProfile ? 'Editar meu perfil' : 'Criar meu perfil'}</button></div><div class="own-profile-note">${state.ownPartnerProfile ? `<b>${esc(state.ownPartnerProfile.public_name || org?.display_name)}</b><span>${state.ownPartnerProfile.status === 'published' ? 'Perfil publicado no catálogo' : 'Perfil em rascunho, ainda não aparece para parceiros'}</span>` : '<span>Publique um perfil para que outras organizações encontrem seus serviços.</span>'}</div><div class="panel-heading service-catalog-heading"><div><h2>Meus serviços</h2><p>Ofertas e valores iniciais desta organização. Ao publicar o perfil, serviços ativos aparecem para os parceiros.</p></div><button class="button outline" id="new-service" ${['owner','admin'].includes(state.role) ? '' : 'disabled'}>Adicionar serviço</button></div><div class="service-catalog-list">${serviceCatalogContent(state.services)}</div><div class="panel-heading public-catalog-heading"><div><h2>Serviços dos parceiros</h2><p>Ofertas ativas de organizações com perfil publicado</p></div><span>${state.publicServices.length} serviços</span></div><div class="public-service-grid">${state.publicServices.length ? state.publicServices.map(publicServiceCard).join('') : '<div class="tasks-empty">Ainda não há serviços públicos cadastrados por parceiros.</div>'}</div><div class="partner-grid">${state.partners.length ? state.partners.map((partner) => partnerCard(partner, canCreate)).join('') : '<div class="tasks-empty">Ainda não há perfis publicados de outras organizações. Convide parceiros para apresentarem seus serviços aqui.</div>'}</div><div class="panel-heading request-heading"><div><h2>Pedidos de serviço</h2><p>Pedidos enviados e recebidos por esta organização</p></div></div><div class="request-list">${partnerRequestsContent(state.partnerRequests)}</div></section>
       <section class="reservations-panel" id="reservations"><div class="panel-heading"><div><h2>Espaços e reservas</h2><p>Salas de reunião, mesas privativas e estúdio de podcast</p></div><button class="button primary" id="new-resource" ${['owner','admin'].includes(state.role) ? '' : 'disabled'}>Cadastrar espaço</button></div>${state.reservationSchemaReady ? `<div class="reservation-columns"><div><h3>Espaços disponíveis</h3><div class="resource-grid">${state.bookableResources.filter((resource) => resource.active).length ? state.bookableResources.filter((resource) => resource.active).map(resourceCard).join('') : '<div class="tasks-empty">Nenhum espaço cadastrado ainda. Cadastre as salas, mesas ou o estúdio disponíveis.</div>'}</div></div><div><h3>Reservas e solicitações</h3><div class="reservation-list">${state.reservations.length ? state.reservations.map(reservationCard).join('') : '<div class="tasks-empty">Nenhuma reserva neste espaço de trabalho.</div>'}</div></div></div>` : '<div class="reservation-setup"><b>Preparando agenda de reservas</b><p>A estrutura segura de reservas está no repositório. Aplique a nova migração SQL no projeto Supabase para ativar este módulo.</p></div>'}</section>
       <p class="privacy-note">Os dados são isolados por organização. Um pedido só é enviado após você autorizar o compartilhamento do texto com o parceiro escolhido.</p></div></main></div>
-    <dialog id="opportunity-dialog"><form id="opportunity-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CRM · NOVO REGISTRO</p><h2>Nova oportunidade</h2></div><button type="button" class="icon-button" id="close-dialog" aria-label="Fechar">×</button></div><div id="dialog-notice" class="notice" hidden></div><label>Nome do contato<input name="contact_name" required maxlength="160" placeholder="Nome da pessoa ou empresa"></label><label>Empresa (opcional)<input name="company_name" maxlength="160" placeholder="Razão ou nome comercial"></label><label>O que essa pessoa precisa?<input name="title" required maxlength="180" placeholder="Ex.: Consultoria para abertura de empresa"></label><div class="form-row"><label>Etapa<select name="stage">${stagesForOrg().map(([key, label]) => `<option value="${key}">${label}</option>`).join('')}</select></label><label>Valor estimado (R$)<input name="expected_value" type="number" min="0" step="0.01" value="0"></label></div><div class="form-row"><label>Origem<input name="source" placeholder="Indicação, evento…"></label><label>Próximo contato<input name="next_action_at" type="date"></label></div><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-dialog">Cancelar</button><button class="button primary" type="submit">Salvar oportunidade</button></div></form></dialog>
+    <dialog id="opportunity-dialog"><form id="opportunity-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CRM · NOVO REGISTRO</p><h2>Nova oportunidade</h2></div><button type="button" class="icon-button" id="close-dialog" aria-label="Fechar">×</button></div><div id="dialog-notice" class="notice" hidden></div><label>Vincular contato existente<select name="contact_id" id="opportunity-contact"><option value="">Cadastrar um novo contato</option>${state.contacts.map((contact) => `<option value="${contact.id}">${esc(contact.display_name)}${contact.company_name ? ` · ${esc(contact.company_name)}` : ''}</option>`).join('')}</select></label><div id="opportunity-new-contact-fields"><label>Nome do contato<input name="contact_name" required maxlength="160" placeholder="Nome da pessoa ou empresa"></label><label>Empresa (opcional)<input name="company_name" maxlength="160" placeholder="Razão ou nome comercial"></label></div><label>O que essa pessoa precisa?<input name="title" required maxlength="180" placeholder="Ex.: Consultoria para abertura de empresa"></label><div class="form-row"><label>Etapa<select name="stage">${stagesForOrg().map(([key, label]) => `<option value="${key}">${label}</option>`).join('')}</select></label><label>Valor estimado (R$)<input name="expected_value" type="number" min="0" step="0.01" value="0"></label></div><div class="form-row"><label>Origem<input name="source" placeholder="Indicação, evento…"></label><label>Próximo contato<input name="next_action_at" type="date"></label></div><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-dialog">Cancelar</button><button class="button primary" type="submit">Salvar oportunidade</button></div></form></dialog>
     <dialog id="task-dialog"><form id="task-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CRM · ACOMPANHAMENTO</p><h2>Nova tarefa</h2><p id="task-opportunity-label" class="muted"></p></div><button type="button" class="icon-button" id="close-task-dialog" aria-label="Fechar">×</button></div><div id="task-notice" class="notice" hidden></div><input name="opportunity_id" type="hidden"><label>O que precisa ser feito?<input name="title" required maxlength="180" placeholder="Ex.: Ligar para apresentar a proposta"></label><label>Observações (opcional)<textarea name="description" rows="3" maxlength="2000" placeholder="Detalhes para orientar o acompanhamento"></textarea></label><label>Prazo<input name="due_at" type="date"></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-task-dialog">Cancelar</button><button class="button primary" type="submit">Salvar acompanhamento</button></div></form></dialog>
     <dialog id="outcome-dialog"><form id="outcome-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CRM · ENCERRAMENTO</p><h2>Registrar resultado</h2><p id="outcome-opportunity-label" class="muted"></p></div><button type="button" class="icon-button" id="close-outcome-dialog" aria-label="Fechar">×</button></div><div id="outcome-notice" class="notice" hidden></div><input name="opportunity_id" type="hidden"><label>Resultado<select name="status" id="outcome-status"><option value="won">Ganha</option><option value="lost">Perdida</option></select></label><label id="loss-reason-field">Motivo da perda (opcional)<textarea name="loss_reason" rows="3" maxlength="1000" placeholder="Ex.: Prazo, preço ou escolha por outro fornecedor"></textarea></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-outcome-dialog">Cancelar</button><button class="button primary" type="submit">Salvar resultado</button></div></form></dialog>
     <dialog id="contact-dialog"><form id="contact-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CRM · CONTATOS</p><h2 id="contact-dialog-title">Novo contato</h2></div><button type="button" class="icon-button" id="close-contact-dialog" aria-label="Fechar">×</button></div><div id="contact-notice" class="notice" hidden></div><label>Nome<input name="display_name" required minlength="1" maxlength="160" placeholder="Nome da pessoa ou empresa"></label><label>Empresa (opcional)<input name="company_name" maxlength="160" placeholder="Nome comercial"></label><div class="form-row"><label>E-mail<input name="email" type="email" maxlength="254" placeholder="contato@empresa.com"></label><label>Telefone<input name="phone" type="tel" maxlength="40" placeholder="(87) 99999-9999"></label></div><div class="form-row"><label>Origem<input name="source" maxlength="160" placeholder="Indicação, evento…"></label><label class="consent-field"><input name="consent" type="checkbox">Tenho autorização para registrar e usar este e-mail ou telefone.</label></div><label>Observações (opcional)<textarea name="notes" rows="3" maxlength="2000" placeholder="Informações comerciais necessárias"></textarea></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-contact-dialog">Cancelar</button><button class="button primary" type="submit">Salvar contato</button></div></form></dialog>
@@ -401,7 +400,8 @@ function renderWorkspace() {
   setupWorkspaceViews()
   document.querySelector('#org-select').addEventListener('change', async (event) => { state.orgId = event.target.value; state.role = state.orgs.find((item) => item.id === state.orgId)?.role || ''; await refreshWorkspace() })
   document.querySelector('#logout').addEventListener('click', () => supabase.auth.signOut())
-  document.querySelector('#new-opportunity').addEventListener('click', () => document.querySelector('#opportunity-dialog').showModal())
+  document.querySelector('#new-opportunity').addEventListener('click', () => openOpportunityDialog())
+  document.querySelector('#opportunity-contact').addEventListener('change', updateNewOpportunityContactFields)
   document.querySelector('#close-dialog').addEventListener('click', closeDialog)
   document.querySelector('#cancel-dialog').addEventListener('click', closeDialog)
   document.querySelector('#opportunity-form').addEventListener('submit', saveOpportunity)
@@ -475,6 +475,7 @@ function renderWorkspace() {
   document.querySelectorAll('.nav-item[data-view]').forEach((link) => link.addEventListener('click', (event) => { event.preventDefault(); applyWorkspaceView(link.dataset.view, { pushHistory: true }) }))
   document.querySelectorAll('.getting-started-open').forEach((button) => button.addEventListener('click', () => applyWorkspaceView(button.dataset.view, { pushHistory: true })))
   document.querySelectorAll('.operations-alert-open').forEach((button) => button.addEventListener('click', () => applyWorkspaceView(button.dataset.view, { pushHistory: true })))
+  document.querySelectorAll('.new-opportunity-for-contact').forEach((button) => button.addEventListener('click', () => openOpportunityDialog(button.dataset.id)))
 }
 
 function setupWorkspaceViews() {
@@ -720,13 +721,27 @@ function closedOpportunityRow(item) {
 }
 function contactsContent(contacts, canEdit) {
   if (!contacts.length) return '<div class="tasks-empty">Nenhum contato cadastrado neste espaço.</div>'
-  return contacts.map((contact) => `<article class="contact-row" data-search="${esc([contact.display_name, contact.company_name, contact.email].filter(Boolean).join(' ').toLowerCase())}"><div class="contact-avatar">${esc((contact.display_name || '?')[0].toUpperCase())}</div><div class="contact-main"><b>${esc(contact.display_name)}</b><span>${esc(contact.company_name || (contact.contact_kind === 'company' ? 'Empresa' : 'Pessoa'))}</span></div><div class="contact-channel">${contact.email ? `<a href="mailto:${esc(contact.email)}">${esc(contact.email)}</a>` : ''}${contact.phone ? `<a href="tel:${esc(contact.phone)}">${esc(contact.phone)}</a>` : ''}</div><span class="contact-origin">${esc(contact.source || 'Origem não informada')}</span><button class="button quiet edit-contact" data-id="${contact.id}" ${canEdit ? '' : 'disabled'}>Editar</button></article>`).join('')
+  return contacts.map((contact) => `<article class="contact-row" data-search="${esc([contact.display_name, contact.company_name, contact.email].filter(Boolean).join(' ').toLowerCase())}"><div class="contact-avatar">${esc((contact.display_name || '?')[0].toUpperCase())}</div><div class="contact-main"><b>${esc(contact.display_name)}</b><span>${esc(contact.company_name || (contact.contact_kind === 'company' ? 'Empresa' : 'Pessoa'))}</span></div><div class="contact-channel">${contact.email ? `<a href="mailto:${esc(contact.email)}">${esc(contact.email)}</a>` : ''}${contact.phone ? `<a href="tel:${esc(contact.phone)}">${esc(contact.phone)}</a>` : ''}</div><span class="contact-origin">${esc(contact.source || 'Origem não informada')}</span><button class="button quiet new-opportunity-for-contact" data-id="${contact.id}" ${canEdit ? '' : 'disabled'}>Nova oportunidade</button><button class="button quiet edit-contact" data-id="${contact.id}" ${canEdit ? '' : 'disabled'}>Editar</button></article>`).join('')
 }
 function taskCard(task) {
   const deadline = task.due_at ? date(task.due_at) : 'Sem prazo'
   return `<article class="task-card"><div class="task-copy"><b>${esc(task.title)}</b><span>${esc(task.opportunities?.title || 'Oportunidade')}</span>${task.description ? `<p>${esc(task.description)}</p>` : ''}</div><span class="task-deadline">${deadline}</span><button class="button quiet complete-task" data-id="${task.id}" ${['owner', 'admin', 'member'].includes(state.role) ? '' : 'disabled'}>Concluir</button></article>`
 }
 function closeDialog() { document.querySelector('#opportunity-dialog')?.close() }
+function openOpportunityDialog(contactId = '') {
+  const form = document.querySelector('#opportunity-form')
+  form.reset()
+  form.elements.namedItem('contact_id').value = contactId
+  document.querySelector('#dialog-notice').hidden = true
+  updateNewOpportunityContactFields()
+  document.querySelector('#opportunity-dialog').showModal()
+}
+function updateNewOpportunityContactFields() {
+  const existingContact = Boolean(document.querySelector('#opportunity-contact').value)
+  const fields = document.querySelector('#opportunity-new-contact-fields')
+  fields.hidden = existingContact
+  fields.querySelector('[name="contact_name"]').required = !existingContact
+}
 function openTaskDialog(opportunityId) {
   const opportunity = state.opportunities.find((item) => item.id === opportunityId)
   if (!opportunity) return
@@ -868,16 +883,21 @@ async function saveOpportunity(event) {
   const form = new FormData(event.currentTarget)
   const value = Number(form.get('expected_value') || 0)
   if (!Number.isFinite(value) || value < 0) return setDialogMessage('Informe um valor igual ou maior que zero.')
-  const { error } = await supabase.rpc('create_opportunity', {
-    p_organization_id: state.orgId,
-    p_contact_name: form.get('contact_name'),
-    p_title: form.get('title'),
-    p_company_name: form.get('company_name') || null,
-    p_stage: form.get('stage'),
-    p_expected_value: value,
-    p_source: form.get('source') || null,
-    p_next_action_at: form.get('next_action_at') ? new Date(`${form.get('next_action_at')}T12:00:00`).toISOString() : null,
-  })
+  const contactId = form.get('contact_id')
+  const nextActionAt = form.get('next_action_at') ? new Date(`${form.get('next_action_at')}T12:00:00`).toISOString() : null
+  const result = contactId
+    ? await supabase.from('opportunities').insert({ organization_id: state.orgId, contact_id: contactId, title: form.get('title'), stage: form.get('stage'), expected_value: value, source: form.get('source') || null, next_action_at: nextActionAt })
+    : await supabase.rpc('create_opportunity', {
+      p_organization_id: state.orgId,
+      p_contact_name: form.get('contact_name'),
+      p_title: form.get('title'),
+      p_company_name: form.get('company_name') || null,
+      p_stage: form.get('stage'),
+      p_expected_value: value,
+      p_source: form.get('source') || null,
+      p_next_action_at: nextActionAt,
+    })
+  const { error } = result
   if (error) return setDialogMessage(dbError(error))
   closeDialog(); await refreshWorkspace()
 }
