@@ -117,13 +117,54 @@ function renderAuth() {
       <aside class="auth-aside"><div class="brand-mark inverse">oe</div><p class="eyebrow">GARANHUNS · PERNAMBUCO</p><h1>Seu negócio<br>em movimento.</h1><p>Gestão, relacionamento e oportunidades conectados em um ecossistema empresarial.</p><div class="aside-foot">O ESCRITÓRIO <span>·</span> PLATAFORMA DE GESTÃO</div></aside>
       <section class="auth-main"><div class="auth-form-wrap"><p class="eyebrow">ACESSO À PLATAFORMA</p><h2>Bem-vindo</h2><p class="muted">Entre na sua conta ou crie seu acesso para começar.</p>
         <div id="notice" class="notice" hidden></div>
-        <form id="auth-form" class="form-stack"><label>E-mail<input name="email" type="email" autocomplete="email" placeholder="voce@empresa.com" required></label><label>Senha<input name="password" type="password" minlength="8" autocomplete="current-password" placeholder="Mínimo de 8 caracteres" required></label><button class="button primary" type="submit" data-mode="login">Entrar</button><button class="button quiet" type="button" id="signup">Criar uma conta</button></form>
+        <form id="auth-form" class="form-stack"><label>E-mail<input name="email" type="email" autocomplete="email" placeholder="voce@empresa.com" required></label><label>Senha<input name="password" type="password" minlength="8" autocomplete="current-password" placeholder="Mínimo de 8 caracteres" required></label><button class="button primary" type="submit" data-mode="login">Entrar</button><button class="button quiet" type="button" id="signup">Criar uma conta</button><button class="button quiet" type="button" id="password-reset-request">Esqueci minha senha</button></form>
         <p class="tiny muted">Ao criar uma conta, você concorda em usar dados reais somente após a validação do ambiente de desenvolvimento.</p>
       </div></section>
     </main>`
   document.querySelector('#auth-form').addEventListener('submit', authenticate)
   document.querySelector('#signup').addEventListener('click', signup)
+  document.querySelector('#password-reset-request').addEventListener('click', requestPasswordReset)
 }
+
+function renderPasswordRecovery() {
+  app.innerHTML = `
+    <main class="auth-layout">
+      <aside class="auth-aside"><div class="brand-mark inverse">oe</div><p class="eyebrow">GARANHUNS · PERNAMBUCO</p><h1>Seu negócio<br>em movimento.</h1><p>Gestão, relacionamento e oportunidades conectados em um ecossistema empresarial.</p><div class="aside-foot">O ESCRITÓRIO <span>·</span> PLATAFORMA DE GESTÃO</div></aside>
+      <section class="auth-main"><div class="auth-form-wrap"><p class="eyebrow">RECUPERAÇÃO DE ACESSO</p><h2>Crie uma nova senha</h2><p class="muted">Escolha uma senha com pelo menos 8 caracteres.</p>
+        <div id="notice" class="notice" hidden></div>
+        <form id="password-recovery-form" class="form-stack"><label>Nova senha<input name="password" type="password" minlength="8" autocomplete="new-password" placeholder="Mínimo de 8 caracteres" required></label><label>Confirme a nova senha<input name="password_confirmation" type="password" minlength="8" autocomplete="new-password" placeholder="Digite a senha novamente" required></label><button class="button primary" type="submit">Salvar nova senha</button></form>
+      </div></section>
+    </main>`
+  document.querySelector('#password-recovery-form').addEventListener('submit', updateRecoveredPassword)
+}
+
+async function requestPasswordReset() {
+  const email = new FormData(document.querySelector('#auth-form')).get('email')
+  if (!email) return message('Informe seu e-mail para receber o link de recuperação.')
+  const button = document.querySelector('#password-reset-request')
+  button.disabled = true; button.textContent = 'Enviando…'
+  const redirectTo = `${location.origin}${location.pathname}#reset-password`
+  const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo })
+  button.disabled = false; button.textContent = 'Esqueci minha senha'
+  if (error) return message(error.message)
+  message('Se este e-mail estiver cadastrado, você receberá um link para criar uma nova senha.', 'success')
+}
+
+async function updateRecoveredPassword(event) {
+  event.preventDefault()
+  const form = new FormData(event.currentTarget)
+  const password = form.get('password')
+  if (password !== form.get('password_confirmation')) return message('As senhas não coincidem.')
+  const button = event.currentTarget.querySelector('button[type="submit"]')
+  button.disabled = true; button.textContent = 'Salvando…'
+  const { error } = await supabase.auth.updateUser({ password })
+  button.disabled = false; button.textContent = 'Salvar nova senha'
+  if (error) return message(error.message)
+  await supabase.auth.signOut()
+  renderAuth()
+  message('Senha atualizada. Entre usando sua nova senha.', 'success')
+}
+
 
 async function authenticate(event) {
   event.preventDefault()
@@ -868,7 +909,8 @@ async function start() {
   const { data: { session } } = await supabase.auth.getSession()
   state.session = session
   if (session) await loadWorkspace(); else renderAuth()
-  supabase.auth.onAuthStateChange((_event, sessionValue) => {
+  supabase.auth.onAuthStateChange((event, sessionValue) => {
+    if (event === 'PASSWORD_RECOVERY') return renderPasswordRecovery()
     state.session = sessionValue
     if (sessionValue) loadWorkspace(); else renderAuth()
   })
