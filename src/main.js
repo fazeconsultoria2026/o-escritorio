@@ -10,6 +10,12 @@ const app = document.querySelector('#app')
 const segments = [
   ['services', 'Serviços e consultoria'], ['clinic', 'Clínica'], ['legal', 'Advocacia'],
   ['accounting', 'Contabilidade'], ['retail', 'Comércio'], ['solar', 'Energia solar'],
+  ['real_estate', 'Corretagem de imóveis'], ['vehicle_sales', 'Corretagem e venda de veículos'],
+  ['barbershop', 'Barbearia'], ['beauty_salon', 'Salão de beleza'], ['drivers', 'Motoristas e transporte'],
+  ['industry', 'Indústria e manufatura'], ['veterinary', 'Veterinário e clínica veterinária'],
+  ['pet_shop', 'Pet shop'], ['web_design', 'Web designer'], ['software_development', 'Desenvolvimento de software'],
+  ['clinical_labs', 'Análises clínicas e laboratório'], ['music', 'Músicos e eventos'],
+  ['other', 'Outro segmento · cadastrar novo'],
 ]
 const stages = [
   ['lead_received', 'Novos leads'], ['contacted', 'Em contato'], ['qualified', 'Qualificados'],
@@ -21,6 +27,18 @@ const stagesBySegment = {
   accounting: [['lead_received','Novo lead'],['contacted','Diagnóstico'],['proposal_sent','Proposta comercial'],['documents_pending','Onboarding e documentos'],['negotiation','Implantação'],['qualified','Carteira ativa']],
   retail: [['lead_received','Novo cliente'],['contacted','Em contato'],['proposal_sent','Orçamento enviado'],['negotiation','Aguardando decisão'],['qualified','Venda confirmada'],['after_sales','Entrega e pós-venda']],
   solar: [['lead_received','Novo contato'],['contacted','Qualificação técnica'],['qualified','Visita técnica'],['proposal_sent','Projeto e proposta'],['negotiation','Financiamento e negociação'],['installation_scheduled','Instalação programada'],['after_sales','Pós-venda']],
+  real_estate: [['lead_received','Novo interessado'],['contacted','Perfil e necessidade'],['property_selected','Imóvel selecionado'],['appointment_scheduled','Visita agendada'],['proposal_sent','Proposta ou oferta'],['documents_pending','Documentação'],['negotiation','Negociação'],['deal_closed','Negócio fechado']],
+  vehicle_sales: [['lead_received','Novo interessado'],['contacted','Perfil e veículo'],['vehicle_selected','Veículo selecionado'],['appointment_scheduled','Visita ou test drive'],['proposal_sent','Proposta e financiamento'],['negotiation','Negociação'],['documents_pending','Documentação'],['sale_completed','Venda e pós-venda']],
+  barbershop: [['lead_received','Novo cliente'],['contacted','Serviço escolhido'],['appointment_scheduled','Horário agendado'],['qualified','Atendimento realizado'],['after_sales','Retorno e fidelização']],
+  beauty_salon: [['lead_received','Novo cliente'],['contacted','Serviço escolhido'],['appointment_scheduled','Avaliação ou horário'],['proposal_sent','Orçamento enviado'],['qualified','Atendimento realizado'],['after_sales','Retorno e fidelização']],
+  drivers: [['lead_received','Nova solicitação'],['contacted','Rota e necessidade'],['proposal_sent','Cotação enviada'],['negotiation','Aguardando confirmação'],['qualified','Corrida ou serviço agendado'],['after_sales','Concluído e avaliação']],
+  industry: [['lead_received','Nova demanda'],['contacted','Levantamento técnico'],['qualified','Especificação validada'],['proposal_sent','Orçamento enviado'],['negotiation','Negociação'],['documents_pending','Pedido formalizado'],['after_sales','Produção, entrega e pós-venda']],
+  veterinary: [['lead_received','Novo tutor ou paciente'],['contacted','Triagem'],['appointment_scheduled','Consulta agendada'],['qualified','Atendimento realizado'],['proposal_sent','Plano ou orçamento'],['after_sales','Tratamento e retorno']],
+  pet_shop: [['lead_received','Novo cliente'],['contacted','Necessidade identificada'],['proposal_sent','Produto ou orçamento'],['negotiation','Pedido confirmado'],['qualified','Venda concluída'],['after_sales','Entrega e recompra']],
+  web_design: [['lead_received','Novo projeto'],['contacted','Briefing'],['qualified','Escopo definido'],['proposal_sent','Proposta enviada'],['negotiation','Ajustes e aprovação'],['documents_pending','Contrato e materiais'],['after_sales','Entrega e suporte']],
+  software_development: [['lead_received','Nova demanda'],['contacted','Descoberta técnica'],['qualified','Escopo e viabilidade'],['proposal_sent','Proposta enviada'],['negotiation','Negociação'],['documents_pending','Contrato e acesso'],['after_sales','Desenvolvimento e suporte']],
+  clinical_labs: [['lead_received','Solicitação recebida'],['contacted','Exames identificados'],['appointment_scheduled','Coleta agendada'],['qualified','Coleta realizada'],['after_sales','Análise e entrega de resultados']],
+  music: [['lead_received','Consulta de disponibilidade'],['contacted','Data e formato definidos'],['qualified','Evento qualificado'],['proposal_sent','Proposta enviada'],['negotiation','Negociação'],['documents_pending','Contrato e sinal'],['after_sales','Evento e relacionamento']],
 }
 let state = { session: null, orgs: [], orgId: '', opportunities: [], tasks: [], contacts: [], receivables: [], payables: [], receivablesSchemaReady: true, payablesSchemaReady: true, members: [], invitationCode: '', services: [], publicServices: [], editingServiceId: '', partners: [], ownPartnerProfile: null, partnerRequests: [], bookableResources: [], reservations: [], reservationSchemaReady: true, role: '', busy: false, editingContactId: '', activeView: 'overview' }
 
@@ -95,6 +113,11 @@ function date(value) {
 function stagesForOrg() {
   const segment = state.orgs.find((item) => item.id === state.orgId)?.segment
   return stagesBySegment[segment] || stages
+}
+function segmentLabel(segment, customSegment = '') {
+  const key = typeof segment === 'object' ? segment?.segment : segment
+  const custom = typeof segment === 'object' ? segment?.custom_segment : customSegment
+  return String(custom || '').trim() || segments.find(([value]) => value === key)?.[1] || 'Outro segmento'
 }
 
 function renderSetup() {
@@ -185,7 +208,7 @@ async function signup() {
 
 async function loadOrganizations() {
   const { data, error } = await supabase.from('organization_memberships')
-    .select('role, organization_id, organizations(id, display_name, segment)')
+    .select('role, organization_id, organizations(id, display_name, segment, custom_segment)')
     .eq('active', true).order('created_at')
   if (error) throw error
   state.orgs = (data || []).filter((row) => row.organizations).map((row) => ({ ...row.organizations, role: row.role }))
@@ -228,7 +251,8 @@ async function copyInvitationCode() {
 }
 
 function renderEmptyOrg() {
-  app.innerHTML = `<main class="empty-layout"><div class="empty-card"><div class="brand-mark">oe</div><p class="eyebrow">PRIMEIRO PASSO</p><h1>Vamos organizar sua empresa.</h1><p class="muted">Crie o espaço da organização que será usado para seus contatos, equipe e oportunidades. Se recebeu um convite, aceite-o abaixo.</p><div id="notice" class="notice" hidden></div><form id="org-form" class="form-stack"><label>Nome da empresa ou atividade<input name="name" required minlength="2" maxlength="120" placeholder="Ex.: Faze Consultoria"></label><label>Segmento<select name="segment">${segments.map(([key, label]) => `<option value="${key}">${label}</option>`).join('')}</select></label><button class="button primary" type="submit">Criar espaço de gestão</button></form><div class="join-invite"><h2>Entrar por convite</h2><p>Use o código recebido da pessoa administradora da organização.</p><form id="accept-invite-form" class="form-stack"><label>Código do convite<input name="invite_id" required placeholder="Cole o código de convite"></label><button class="button outline" type="submit">Aceitar convite</button></form></div><button id="logout" class="link-button">Sair da conta</button></div></main>`
+  app.innerHTML = `<main class="empty-layout"><div class="empty-card"><div class="brand-mark">oe</div><p class="eyebrow">PRIMEIRO PASSO</p><h1>Vamos organizar sua empresa.</h1><p class="muted">Crie o espaço da organização que será usado para seus contatos, equipe e oportunidades. Se recebeu um convite, aceite-o abaixo.</p><div id="notice" class="notice" hidden></div><form id="org-form" class="form-stack"><label>Nome da empresa ou atividade<input name="name" required minlength="2" maxlength="120" placeholder="Ex.: Faze Consultoria"></label><label>Segmento<select name="segment" id="org-segment">${segments.map(([key, label]) => `<option value="${key}">${label}</option>`).join('')}</select></label><label id="custom-segment-field" hidden>Nome do novo segmento<input name="custom_segment" maxlength="80" placeholder="Ex.: Fotografia e produção audiovisual"></label><button class="button primary" type="submit">Criar espaço de gestão</button></form><div class="join-invite"><h2>Entrar por convite</h2><p>Use o código recebido da pessoa administradora da organização.</p><form id="accept-invite-form" class="form-stack"><label>Código do convite<input name="invite_id" required placeholder="Cole o código de convite"></label><button class="button outline" type="submit">Aceitar convite</button></form></div><button id="logout" class="link-button">Sair da conta</button></div></main>`
+  document.querySelector('#org-segment').addEventListener('change', updateCustomSegmentField)
   document.querySelector('#org-form').addEventListener('submit', createOrganization)
   document.querySelector('#accept-invite-form').addEventListener('submit', acceptOrganizationInvite)
   document.querySelector('#logout').addEventListener('click', () => supabase.auth.signOut())
@@ -237,10 +261,17 @@ function renderEmptyOrg() {
 async function createOrganization(event) {
   event.preventDefault()
   const form = new FormData(event.currentTarget)
-  const { data, error } = await supabase.rpc('create_organization', { p_name: form.get('name'), p_segment: form.get('segment') })
+  const { data, error } = await supabase.rpc('create_organization_with_segment_label', { p_name: form.get('name'), p_segment: form.get('segment'), p_custom_segment: form.get('segment') === 'other' ? form.get('custom_segment') : null })
   if (error) return message(dbError(error))
   state.orgId = data
   await loadWorkspace()
+}
+function updateCustomSegmentField() {
+  const field = document.querySelector('#custom-segment-field')
+  const input = field.querySelector('[name="custom_segment"]')
+  const isCustom = document.querySelector('#org-segment').value === 'other'
+  field.hidden = !isCustom
+  input.required = isCustom
 }
 
 async function loadOpportunities() {
@@ -294,7 +325,7 @@ async function loadPayables() {
 async function loadPartnerNetwork() {
   if (!state.orgId) return
   const [directory, ownProfile, sent, received] = await Promise.all([
-    supabase.from('partner_profiles').select('organization_id,public_name,summary,categories,service_regions,public_contact,status,organizations(display_name,segment)').eq('status', 'published').limit(100),
+    supabase.from('partner_profiles').select('organization_id,public_name,summary,categories,service_regions,public_contact,status,organizations(display_name,segment,custom_segment)').eq('status', 'published').limit(100),
     supabase.from('partner_profiles').select('organization_id,public_name,summary,categories,service_regions,public_contact,status').eq('organization_id', state.orgId).maybeSingle(),
     supabase.from('partner_requests').select('id,requesting_organization_id,partner_organization_id,need_summary,status,created_at').eq('requesting_organization_id', state.orgId).order('created_at', { ascending: false }).limit(50),
     supabase.from('partner_requests').select('id,requesting_organization_id,partner_organization_id,need_summary,status,created_at').eq('partner_organization_id', state.orgId).order('created_at', { ascending: false }).limit(50),
@@ -376,7 +407,7 @@ function renderWorkspace() {
     <div class="app-shell"><aside class="sidebar"><div class="side-brand"><div class="brand-mark">oe</div><div><b>O Escritório</b><span>GESTÃO CONECTADA</span></div></div><div class="side-label">ESPAÇO DE TRABALHO</div><label class="org-select-label"><select id="org-select">${organizations}</select></label><nav class="side-nav"><a class="nav-item" data-view="overview" href="#overview"><span>▦</span>Visão geral</a><a class="nav-item" data-view="opportunities" href="#pipeline"><span>◉</span>Oportunidades</a><a class="nav-item" data-view="contacts" href="#contacts"><span>♙</span>Contatos</a><a class="nav-item" data-view="finance" href="#finance"><span>R$</span>Financeiro</a><a class="nav-item" data-view="team" href="#team"><span>♧</span>Equipe</a><a class="nav-item" data-view="partners" href="#partners"><span>◇</span>Rede de parceiros</a><a class="nav-item" data-view="reservations" href="#reservations"><span>▣</span>Espaços e reservas</a></nav><div class="sidebar-bottom"><div class="avatar">${esc((state.session.user.email || 'U')[0].toUpperCase())}</div><div class="user-meta"><b>${esc(state.session.user.email)}</b><span>${esc(state.role)}</span></div><button id="logout" class="icon-button" aria-label="Sair">↗</button></div></aside>
     <main class="main-content"><header class="topbar"><span>Início <b>/</b> <span data-page-title>Visão geral</span></span><span class="location">◉ &nbsp; GARANHUNS, PE</span></header><div class="page-content"><div class="page-heading"><div><p class="eyebrow" data-page-eyebrow>PAINEL DE OPERAÇÃO</p><h1 data-page-heading>Bom trabalho, ${esc((state.session.user.email || '').split('@')[0])}.</h1><p class="muted" data-page-description>Acompanhe o movimento de ${esc(org?.display_name || 'sua empresa')}.</p></div><button class="button primary" id="new-opportunity" ${canCreate ? '' : 'disabled'}>＋ &nbsp;Nova oportunidade</button></div>
       <div id="notice" class="notice" hidden></div><section class="metric-grid"><article class="metric-card"><span>Oportunidades abertas</span><strong>${openOpportunities.length}</strong><small>Em andamento no funil</small></article><article class="metric-card"><span>Valor potencial aberto</span><strong>${money(total)}</strong><small>Estimativa das negociações em andamento</small></article><article class="metric-card"><span>Negócios ganhos</span><strong>${wonOpportunities.length}</strong><small>${money(wonTotal)} em valor estimado</small></article><article class="metric-card accent"><span>Acompanhamentos abertos</span><strong>${state.tasks.length}</strong><small>Tarefas pendentes</small></article></section>${gettingStartedContent}${attentionContent}
-      <section class="pipeline-panel" id="pipeline"><div class="panel-heading"><div><h2>Funil de oportunidades</h2><p>Etapas adaptadas para ${esc(segments.find(([key]) => key === org?.segment)?.[1] || 'o segmento da organização')}; arraste os cartões ou escolha uma etapa</p></div><button class="button outline" id="refresh">Atualizar ↻</button></div><div class="pipeline-board">${grouped}</div></section>
+      <section class="pipeline-panel" id="pipeline"><div class="panel-heading"><div><h2>Funil de oportunidades</h2><p>Etapas adaptadas para ${esc(segmentLabel(org))}; arraste os cartões ou escolha uma etapa</p></div><button class="button outline" id="refresh">Atualizar ↻</button></div><div class="pipeline-board">${grouped}</div></section>
       <section class="tasks-panel"><div class="panel-heading"><div><h2>Acompanhamentos</h2><p>Tarefas em aberto ligadas às oportunidades</p></div></div><div class="tasks-list">${taskRows}</div></section>
       <section class="tasks-panel results-panel"><div class="panel-heading"><div><h2>Resultados encerrados</h2><p>Oportunidades ganhas ou perdidas recentemente</p></div></div><div class="results-list">${closedRows}</div></section>
       <section class="receivables-panel" id="finance"><div class="panel-heading"><div><h2>Valores a receber</h2><p>Controle de cobranças e recebimentos; pagamentos são registrados manualmente</p></div><button class="button primary" id="new-receivable" ${canCreate ? '' : 'disabled'}>＋ Nova cobrança</button></div>${state.receivablesSchemaReady ? `<div class="receivables-summary"><article><span>Em aberto</span><b>${money(openReceivables.reduce((sum,item) => sum + Number(item.amount),0))}</b><small>${openReceivables.length} cobrança(s)</small></article><article><span>Em atraso</span><b>${money(overdueReceivables.reduce((sum,item) => sum + Number(item.amount),0))}</b><small>${overdueReceivables.length} cobrança(s)</small></article><article><span>Recebido neste mês</span><b>${money(paidThisMonth.reduce((sum,item) => sum + Number(item.amount),0))}</b><small>${paidThisMonth.length} recebimento(s) registrado(s)</small></article></div><div class="receivables-list">${state.receivables.length ? state.receivables.map(receivableCard).join('') : '<div class="tasks-empty">Nenhuma cobrança registrada.</div>'}</div>` : '<div class="reservation-setup"><b>Controle financeiro aguardando ativação</b><p>A tabela segura de valores a receber está no repositório. Aplique a migração correspondente no Supabase para ativar esta área.</p></div>'}</section>
@@ -497,7 +528,7 @@ function setupWorkspaceViews() {
 
 function partnerCard(partner, canRequest) {
   const organization = partner.organizations || {}
-  const segmentName = segments.find(([key]) => key === organization.segment)?.[1] || 'Outro segmento'
+  const segmentName = segmentLabel(organization)
   return `<article class="partner-card"><div class="partner-card-top"><div class="partner-avatar">${esc((partner.public_name || organization.display_name || '?')[0].toUpperCase())}</div><span>${esc(segmentName)}</span></div><h3>${esc(partner.public_name || organization.display_name || 'Parceiro')}</h3><p>${esc(partner.summary || 'Serviços disponíveis para organizações do ecossistema.')}</p>${partner.categories?.length ? `<div class="partner-tags">${partner.categories.map((item) => `<span>${esc(item)}</span>`).join('')}</div>` : ''}${partner.service_regions?.length ? `<small>Atende: ${esc(partner.service_regions.join(', '))}</small>` : ''}${partner.public_contact ? `<small>Contato: ${esc(partner.public_contact)}</small>` : ''}<button class="button outline request-partner" data-id="${partner.organization_id}" ${canRequest ? '' : 'disabled'}>Solicitar serviço</button></article>`
 }
 function receivableCard(item) {
