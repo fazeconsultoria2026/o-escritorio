@@ -15,7 +15,7 @@ const stages = [
   ['lead_received', 'Novos leads'], ['contacted', 'Em contato'], ['qualified', 'Qualificados'],
   ['proposal_sent', 'Proposta enviada'], ['negotiation', 'Negociação'],
 ]
-let state = { session: null, orgs: [], orgId: '', opportunities: [], tasks: [], contacts: [], role: '', busy: false, editingContactId: '' }
+let state = { session: null, orgs: [], orgId: '', opportunities: [], tasks: [], contacts: [], partners: [], ownPartnerProfile: null, partnerRequests: [], role: '', busy: false, editingContactId: '' }
 
 function esc(value = '') {
   return String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
@@ -130,6 +130,24 @@ async function loadContacts() {
   state.contacts = data || []
 }
 
+async function loadPartnerNetwork() {
+  if (!state.orgId) return
+  const [directory, ownProfile, sent, received] = await Promise.all([
+    supabase.from('partner_profiles').select('organization_id,public_name,summary,categories,service_regions,public_contact,status,organizations(display_name,segment)').eq('status', 'published').limit(100),
+    supabase.from('partner_profiles').select('organization_id,public_name,summary,categories,service_regions,public_contact,status').eq('organization_id', state.orgId).maybeSingle(),
+    supabase.from('partner_requests').select('id,requesting_organization_id,partner_organization_id,need_summary,status,created_at').eq('requesting_organization_id', state.orgId).order('created_at', { ascending: false }).limit(50),
+    supabase.from('partner_requests').select('id,requesting_organization_id,partner_organization_id,need_summary,status,created_at').eq('partner_organization_id', state.orgId).order('created_at', { ascending: false }).limit(50),
+  ])
+  const failure = directory.error || ownProfile.error || sent.error || received.error
+  if (failure) throw failure
+  state.partners = (directory.data || []).filter((profile) => profile.organization_id !== state.orgId)
+  state.ownPartnerProfile = ownProfile.data || null
+  state.partnerRequests = [
+    ...(sent.data || []).map((item) => ({ ...item, direction: 'sent' })),
+    ...(received.data || []).map((item) => ({ ...item, direction: 'received' })),
+  ].sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+}
+
 function renderWorkspace() {
   const org = state.orgs.find((item) => item.id === state.orgId)
   const canCreate = ['owner', 'admin', 'member'].includes(state.role)
@@ -146,17 +164,21 @@ function renderWorkspace() {
   const taskRows = state.tasks.length ? state.tasks.map(taskCard).join('') : '<div class="tasks-empty">Nenhum acompanhamento em aberto. Use “Adicionar acompanhamento” em uma oportunidade para criar o primeiro.</div>'
   const closedRows = closedOpportunities.length ? closedOpportunities.slice(0, 10).map(closedOpportunityRow).join('') : '<div class="tasks-empty">Ainda não há oportunidades encerradas.</div>'
   app.innerHTML = `
-    <div class="app-shell"><aside class="sidebar"><div class="side-brand"><div class="brand-mark">oe</div><div><b>O Escritório</b><span>GESTÃO CONECTADA</span></div></div><div class="side-label">ESPAÇO DE TRABALHO</div><label class="org-select-label"><select id="org-select">${organizations}</select></label><nav class="side-nav"><a class="nav-item active" href="#"><span>▦</span>Visão geral</a><a class="nav-item" href="#pipeline"><span>◉</span>Oportunidades</a><a class="nav-item" href="#contacts"><span>♙</span>Contatos</a><a class="nav-item" href="#parceiros" title="Em preparação"><span>◇</span>Rede de parceiros <i>em breve</i></a></nav><div class="sidebar-bottom"><div class="avatar">${esc((state.session.user.email || 'U')[0].toUpperCase())}</div><div class="user-meta"><b>${esc(state.session.user.email)}</b><span>${esc(state.role)}</span></div><button id="logout" class="icon-button" aria-label="Sair">↗</button></div></aside>
+    <div class="app-shell"><aside class="sidebar"><div class="side-brand"><div class="brand-mark">oe</div><div><b>O Escritório</b><span>GESTÃO CONECTADA</span></div></div><div class="side-label">ESPAÇO DE TRABALHO</div><label class="org-select-label"><select id="org-select">${organizations}</select></label><nav class="side-nav"><a class="nav-item active" href="#"><span>▦</span>Visão geral</a><a class="nav-item" href="#pipeline"><span>◉</span>Oportunidades</a><a class="nav-item" href="#contacts"><span>♙</span>Contatos</a><a class="nav-item" href="#partners"><span>◇</span>Rede de parceiros</a></nav><div class="sidebar-bottom"><div class="avatar">${esc((state.session.user.email || 'U')[0].toUpperCase())}</div><div class="user-meta"><b>${esc(state.session.user.email)}</b><span>${esc(state.role)}</span></div><button id="logout" class="icon-button" aria-label="Sair">↗</button></div></aside>
     <main class="main-content"><header class="topbar"><span>Início <b>/</b> Visão geral</span><span class="location">◉ &nbsp; GARANHUNS, PE</span></header><div class="page-content"><div class="page-heading"><div><p class="eyebrow">PAINEL DE OPERAÇÃO</p><h1>Bom trabalho, ${esc((state.session.user.email || '').split('@')[0])}.</h1><p class="muted">Acompanhe o movimento de ${esc(org?.display_name || 'sua empresa')}.</p></div><button class="button primary" id="new-opportunity" ${canCreate ? '' : 'disabled'}>＋ &nbsp;Nova oportunidade</button></div>
       <div id="notice" class="notice" hidden></div><section class="metric-grid"><article class="metric-card"><span>Oportunidades abertas</span><strong>${openOpportunities.length}</strong><small>Em andamento no funil</small></article><article class="metric-card"><span>Valor potencial aberto</span><strong>${money(total)}</strong><small>Estimativa das negociações em andamento</small></article><article class="metric-card"><span>Negócios ganhos</span><strong>${wonOpportunities.length}</strong><small>${money(wonTotal)} em valor estimado</small></article><article class="metric-card accent"><span>Acompanhamentos abertos</span><strong>${state.tasks.length}</strong><small>Tarefas pendentes</small></article></section>
       <section class="pipeline-panel" id="pipeline"><div class="panel-heading"><div><h2>Funil de oportunidades</h2><p>Arraste os cartões ou escolha a etapa no próprio cartão</p></div><button class="button outline" id="refresh">Atualizar ↻</button></div><div class="pipeline-board">${grouped}</div></section>
       <section class="tasks-panel"><div class="panel-heading"><div><h2>Acompanhamentos</h2><p>Tarefas em aberto ligadas às oportunidades</p></div></div><div class="tasks-list">${taskRows}</div></section>
       <section class="tasks-panel results-panel"><div class="panel-heading"><div><h2>Resultados encerrados</h2><p>Oportunidades ganhas ou perdidas recentemente</p></div></div><div class="results-list">${closedRows}</div></section>
-      <section class="contacts-panel" id="contacts"><div class="panel-heading"><div><h2>Agenda de contatos</h2><p>Contatos e empresas deste espaço de trabalho</p></div><button class="button primary" id="new-contact" ${canCreate ? '' : 'disabled'}>＋ Novo contato</button></div><div class="contacts-toolbar"><input id="contact-search" type="search" placeholder="Buscar por nome, empresa ou e-mail" aria-label="Buscar contatos"><span>${state.contacts.length} contatos</span></div><div class="contacts-list" id="contacts-list">${contactsContent(state.contacts, canCreate)}</div></section><p class="privacy-note">Os dados são isolados por organização e protegidos pelas regras de acesso do banco. Registre dados de contato apenas quando houver uma finalidade adequada e autorização.</p></div></main></div>
+      <section class="contacts-panel" id="contacts"><div class="panel-heading"><div><h2>Agenda de contatos</h2><p>Contatos e empresas deste espaço de trabalho</p></div><button class="button primary" id="new-contact" ${canCreate ? '' : 'disabled'}>＋ Novo contato</button></div><div class="contacts-toolbar"><input id="contact-search" type="search" placeholder="Buscar por nome, empresa ou e-mail" aria-label="Buscar contatos"><span>${state.contacts.length} contatos</span></div><div class="contacts-list" id="contacts-list">${contactsContent(state.contacts, canCreate)}</div></section>
+      <section class="partners-panel" id="partners"><div class="panel-heading"><div><h2>Rede de parceiros</h2><p>Encontre serviços dentro do ecossistema e apresente sua própria organização</p></div><button class="button primary" id="manage-partner-profile" ${['owner','admin'].includes(state.role) ? '' : 'disabled'}>${state.ownPartnerProfile ? 'Editar meu perfil' : 'Criar meu perfil'}</button></div><div class="own-profile-note">${state.ownPartnerProfile ? `<b>${esc(state.ownPartnerProfile.public_name || org?.display_name)}</b><span>${state.ownPartnerProfile.status === 'published' ? 'Perfil publicado no catálogo' : 'Perfil em rascunho, ainda não aparece para parceiros'}</span>` : '<span>Publique um perfil para que outras organizações encontrem seus serviços.</span>'}</div><div class="partner-grid">${state.partners.length ? state.partners.map((partner) => partnerCard(partner, canCreate)).join('') : '<div class="tasks-empty">Ainda não há perfis publicados de outras organizações. Convide parceiros para apresentarem seus serviços aqui.</div>'}</div><div class="panel-heading request-heading"><div><h2>Pedidos de serviço</h2><p>Pedidos enviados e recebidos por esta organização</p></div></div><div class="request-list">${partnerRequestsContent(state.partnerRequests)}</div></section>
+      <p class="privacy-note">Os dados são isolados por organização. Um pedido só é enviado após você autorizar o compartilhamento do texto com o parceiro escolhido.</p></div></main></div>
     <dialog id="opportunity-dialog"><form id="opportunity-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CRM · NOVO REGISTRO</p><h2>Nova oportunidade</h2></div><button type="button" class="icon-button" id="close-dialog" aria-label="Fechar">×</button></div><div id="dialog-notice" class="notice" hidden></div><label>Nome do contato<input name="contact_name" required maxlength="160" placeholder="Nome da pessoa ou empresa"></label><label>Empresa (opcional)<input name="company_name" maxlength="160" placeholder="Razão ou nome comercial"></label><label>O que essa pessoa precisa?<input name="title" required maxlength="180" placeholder="Ex.: Consultoria para abertura de empresa"></label><div class="form-row"><label>Etapa<select name="stage">${stages.map(([key, label]) => `<option value="${key}">${label}</option>`).join('')}</select></label><label>Valor estimado (R$)<input name="expected_value" type="number" min="0" step="0.01" value="0"></label></div><div class="form-row"><label>Origem<input name="source" placeholder="Indicação, evento…"></label><label>Próximo contato<input name="next_action_at" type="date"></label></div><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-dialog">Cancelar</button><button class="button primary" type="submit">Salvar oportunidade</button></div></form></dialog>
     <dialog id="task-dialog"><form id="task-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CRM · ACOMPANHAMENTO</p><h2>Nova tarefa</h2><p id="task-opportunity-label" class="muted"></p></div><button type="button" class="icon-button" id="close-task-dialog" aria-label="Fechar">×</button></div><div id="task-notice" class="notice" hidden></div><input name="opportunity_id" type="hidden"><label>O que precisa ser feito?<input name="title" required maxlength="180" placeholder="Ex.: Ligar para apresentar a proposta"></label><label>Observações (opcional)<textarea name="description" rows="3" maxlength="2000" placeholder="Detalhes para orientar o acompanhamento"></textarea></label><label>Prazo<input name="due_at" type="date"></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-task-dialog">Cancelar</button><button class="button primary" type="submit">Salvar acompanhamento</button></div></form></dialog>
     <dialog id="outcome-dialog"><form id="outcome-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CRM · ENCERRAMENTO</p><h2>Registrar resultado</h2><p id="outcome-opportunity-label" class="muted"></p></div><button type="button" class="icon-button" id="close-outcome-dialog" aria-label="Fechar">×</button></div><div id="outcome-notice" class="notice" hidden></div><input name="opportunity_id" type="hidden"><label>Resultado<select name="status" id="outcome-status"><option value="won">Ganha</option><option value="lost">Perdida</option></select></label><label id="loss-reason-field">Motivo da perda (opcional)<textarea name="loss_reason" rows="3" maxlength="1000" placeholder="Ex.: Prazo, preço ou escolha por outro fornecedor"></textarea></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-outcome-dialog">Cancelar</button><button class="button primary" type="submit">Salvar resultado</button></div></form></dialog>
-    <dialog id="contact-dialog"><form id="contact-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CRM · CONTATOS</p><h2 id="contact-dialog-title">Novo contato</h2></div><button type="button" class="icon-button" id="close-contact-dialog" aria-label="Fechar">×</button></div><div id="contact-notice" class="notice" hidden></div><label>Nome<input name="display_name" required minlength="1" maxlength="160" placeholder="Nome da pessoa ou empresa"></label><label>Empresa (opcional)<input name="company_name" maxlength="160" placeholder="Nome comercial"></label><div class="form-row"><label>E-mail<input name="email" type="email" maxlength="254" placeholder="contato@empresa.com"></label><label>Telefone<input name="phone" type="tel" maxlength="40" placeholder="(87) 99999-9999"></label></div><div class="form-row"><label>Origem<input name="source" maxlength="160" placeholder="Indicação, evento…"></label><label class="consent-field"><input name="consent" type="checkbox">Tenho autorização para registrar e usar este e-mail ou telefone.</label></div><label>Observações (opcional)<textarea name="notes" rows="3" maxlength="2000" placeholder="Informações comerciais necessárias"></textarea></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-contact-dialog">Cancelar</button><button class="button primary" type="submit">Salvar contato</button></div></form></dialog>`
+    <dialog id="contact-dialog"><form id="contact-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CRM · CONTATOS</p><h2 id="contact-dialog-title">Novo contato</h2></div><button type="button" class="icon-button" id="close-contact-dialog" aria-label="Fechar">×</button></div><div id="contact-notice" class="notice" hidden></div><label>Nome<input name="display_name" required minlength="1" maxlength="160" placeholder="Nome da pessoa ou empresa"></label><label>Empresa (opcional)<input name="company_name" maxlength="160" placeholder="Nome comercial"></label><div class="form-row"><label>E-mail<input name="email" type="email" maxlength="254" placeholder="contato@empresa.com"></label><label>Telefone<input name="phone" type="tel" maxlength="40" placeholder="(87) 99999-9999"></label></div><div class="form-row"><label>Origem<input name="source" maxlength="160" placeholder="Indicação, evento…"></label><label class="consent-field"><input name="consent" type="checkbox">Tenho autorização para registrar e usar este e-mail ou telefone.</label></div><label>Observações (opcional)<textarea name="notes" rows="3" maxlength="2000" placeholder="Informações comerciais necessárias"></textarea></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-contact-dialog">Cancelar</button><button class="button primary" type="submit">Salvar contato</button></div></form></dialog>
+    <dialog id="partner-profile-dialog"><form id="partner-profile-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">REDE · PERFIL PÚBLICO</p><h2>Apresente seus serviços</h2><p class="muted">As informações publicadas ficam visíveis para organizações parceiras.</p></div><button type="button" class="icon-button" id="close-partner-profile" aria-label="Fechar">×</button></div><div id="partner-profile-notice" class="notice" hidden></div><label>Nome público<input name="public_name" required maxlength="160" placeholder="Ex.: Faze Consultoria"></label><label>Resumo dos serviços<textarea name="summary" rows="4" maxlength="1000" placeholder="Conte como sua organização pode ajudar outras empresas"></textarea></label><label>Especialidades, separadas por vírgula<input name="categories" maxlength="500" placeholder="Contabilidade, abertura de empresas"></label><label>Cidades atendidas, separadas por vírgula<input name="service_regions" maxlength="500" placeholder="Garanhuns, Recife"></label><label>Contato público (opcional)<input name="public_contact" maxlength="200" placeholder="E-mail, telefone ou site que pode ser compartilhado"></label><label>Visibilidade<select name="status"><option value="draft">Manter como rascunho</option><option value="published">Publicar no catálogo</option><option value="paused">Pausar publicação</option></select></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-partner-profile">Cancelar</button><button class="button primary" type="submit">Salvar perfil</button></div></form></dialog>
+    <dialog id="partner-request-dialog"><form id="partner-request-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">REDE · NOVO PEDIDO</p><h2 id="partner-request-title">Solicitar serviço</h2></div><button type="button" class="icon-button" id="close-partner-request" aria-label="Fechar">×</button></div><div id="partner-request-notice" class="notice" hidden></div><input name="partner_organization_id" type="hidden"><label>O que sua organização precisa?<textarea name="need_summary" rows="5" required minlength="5" maxlength="1000" placeholder="Descreva o serviço ou a necessidade. Não inclua dados pessoais ou sigilosos."></textarea></label><label class="consent-field"><input name="approved_share" type="checkbox" required>Autorizo compartilhar este texto com o parceiro selecionado para tratar do pedido.</label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-partner-request">Cancelar</button><button class="button primary" type="submit">Enviar pedido</button></div></form></dialog>`
   document.querySelector('#org-select').addEventListener('change', async (event) => { state.orgId = event.target.value; state.role = state.orgs.find((item) => item.id === state.orgId)?.role || ''; await refreshWorkspace() })
   document.querySelector('#logout').addEventListener('click', () => supabase.auth.signOut())
   document.querySelector('#new-opportunity').addEventListener('click', () => document.querySelector('#opportunity-dialog').showModal())
@@ -177,6 +199,14 @@ function renderWorkspace() {
   document.querySelector('#contact-form').addEventListener('submit', saveContact)
   document.querySelector('#contact-search').addEventListener('input', filterContacts)
   document.querySelectorAll('.edit-contact').forEach((button) => button.addEventListener('click', () => openContactDialog(button.dataset.id)))
+  document.querySelector('#manage-partner-profile').addEventListener('click', openPartnerProfileDialog)
+  document.querySelector('#close-partner-profile').addEventListener('click', closePartnerProfileDialog)
+  document.querySelector('#cancel-partner-profile').addEventListener('click', closePartnerProfileDialog)
+  document.querySelector('#partner-profile-form').addEventListener('submit', savePartnerProfile)
+  document.querySelectorAll('.request-partner').forEach((button) => button.addEventListener('click', () => openPartnerRequestDialog(button.dataset.id)))
+  document.querySelector('#close-partner-request').addEventListener('click', closePartnerRequestDialog)
+  document.querySelector('#cancel-partner-request').addEventListener('click', closePartnerRequestDialog)
+  document.querySelector('#partner-request-form').addEventListener('submit', savePartnerRequest)
   document.querySelectorAll('.stage-select').forEach((select) => select.addEventListener('change', (event) => changeOpportunityStage(event.currentTarget.dataset.id, event.currentTarget.value)))
   document.querySelectorAll('.add-task').forEach((button) => button.addEventListener('click', () => openTaskDialog(button.dataset.id)))
   document.querySelectorAll('.complete-task').forEach((button) => button.addEventListener('click', () => completeTask(button.dataset.id)))
@@ -190,7 +220,67 @@ function renderWorkspace() {
     column.addEventListener('drop', (event) => { event.preventDefault(); column.classList.remove('drag-over'); changeOpportunityStage(event.dataTransfer.getData('text/plain'), column.dataset.stage) })
   })
   document.querySelector('#refresh').addEventListener('click', refreshWorkspace)
+  document.querySelectorAll('.nav-item[href^="#"]').forEach((link) => link.addEventListener('click', () => { document.querySelectorAll('.nav-item').forEach((item) => item.classList.remove('active')); link.classList.add('active') }))
 }
+
+function partnerCard(partner, canRequest) {
+  const organization = partner.organizations || {}
+  const segmentName = segments.find(([key]) => key === organization.segment)?.[1] || 'Outro segmento'
+  return `<article class="partner-card"><div class="partner-card-top"><div class="partner-avatar">${esc((partner.public_name || organization.display_name || '?')[0].toUpperCase())}</div><span>${esc(segmentName)}</span></div><h3>${esc(partner.public_name || organization.display_name || 'Parceiro')}</h3><p>${esc(partner.summary || 'Serviços disponíveis para organizações do ecossistema.')}</p>${partner.categories?.length ? `<div class="partner-tags">${partner.categories.map((item) => `<span>${esc(item)}</span>`).join('')}</div>` : ''}${partner.service_regions?.length ? `<small>Atende: ${esc(partner.service_regions.join(', '))}</small>` : ''}${partner.public_contact ? `<small>Contato: ${esc(partner.public_contact)}</small>` : ''}<button class="button outline request-partner" data-id="${partner.organization_id}" ${canRequest ? '' : 'disabled'}>Solicitar serviço</button></article>`
+}
+function partnerRequestsContent(requests) {
+  if (!requests.length) return '<div class="tasks-empty">Nenhum pedido enviado ou recebido até agora.</div>'
+  const statusLabels = { submitted: 'Enviado', accepted: 'Aceito', declined: 'Recusado', cancelled: 'Cancelado', completed: 'Concluído' }
+  return requests.map((item) => {
+    const otherId = item.direction === 'sent' ? item.partner_organization_id : item.requesting_organization_id
+    const other = state.partners.find((profile) => profile.organization_id === otherId)
+    const name = other?.public_name || other?.organizations?.display_name || 'organização parceira'
+    return `<article class="request-row"><div class="request-copy"><b>${item.direction === 'sent' ? 'Enviado para' : 'Recebido de'} ${esc(name)}</b><p>${esc(item.need_summary)}</p><small>${date(item.created_at)}</small></div><span class="result-badge ${item.status === 'accepted' || item.status === 'completed' ? 'won' : ''}">${statusLabels[item.status] || item.status}</span></article>`
+  }).join('')
+}
+function openPartnerProfileDialog() {
+  const profile = state.ownPartnerProfile
+  const form = document.querySelector('#partner-profile-form')
+  form.reset()
+  form.elements.public_name.value = profile?.public_name || state.orgs.find((item) => item.id === state.orgId)?.display_name || ''
+  form.elements.summary.value = profile?.summary || ''
+  form.elements.categories.value = profile?.categories?.join(', ') || ''
+  form.elements.service_regions.value = profile?.service_regions?.join(', ') || ''
+  form.elements.public_contact.value = profile?.public_contact || ''
+  form.elements.status.value = profile?.status || 'draft'
+  document.querySelector('#partner-profile-notice').hidden = true
+  document.querySelector('#partner-profile-dialog').showModal()
+}
+function closePartnerProfileDialog() { document.querySelector('#partner-profile-dialog')?.close() }
+async function savePartnerProfile(event) {
+  event.preventDefault()
+  const form = new FormData(event.currentTarget)
+  const splitList = (value) => String(value || '').split(',').map((item) => item.trim()).filter(Boolean).slice(0, 20)
+  const payload = { public_name: String(form.get('public_name') || '').trim(), summary: String(form.get('summary') || '').trim() || null, categories: splitList(form.get('categories')), service_regions: splitList(form.get('service_regions')), public_contact: String(form.get('public_contact') || '').trim() || null, status: form.get('status') }
+  const result = state.ownPartnerProfile
+    ? await supabase.from('partner_profiles').update(payload).eq('organization_id', state.orgId)
+    : await supabase.from('partner_profiles').insert({ ...payload, organization_id: state.orgId })
+  if (result.error) return setPartnerProfileMessage(dbError(result.error))
+  closePartnerProfileDialog(); await refreshWorkspace()
+}
+function setPartnerProfileMessage(text) { const box = document.querySelector('#partner-profile-notice'); box.textContent = text; box.dataset.type = 'error'; box.hidden = false }
+function openPartnerRequestDialog(organizationId) {
+  const partner = state.partners.find((item) => item.organization_id === organizationId)
+  if (!partner) return
+  const form = document.querySelector('#partner-request-form'); form.reset(); form.elements.partner_organization_id.value = organizationId
+  document.querySelector('#partner-request-title').textContent = `Solicitar serviço · ${partner.public_name || partner.organizations?.display_name || 'parceiro'}`
+  document.querySelector('#partner-request-notice').hidden = true; document.querySelector('#partner-request-dialog').showModal()
+}
+function closePartnerRequestDialog() { document.querySelector('#partner-request-dialog')?.close() }
+async function savePartnerRequest(event) {
+  event.preventDefault()
+  const form = new FormData(event.currentTarget)
+  if (form.get('approved_share') !== 'on') return setPartnerRequestMessage('Marque a autorização para compartilhar o texto com o parceiro.')
+  const { error } = await supabase.from('partner_requests').insert({ requesting_organization_id: state.orgId, partner_organization_id: form.get('partner_organization_id'), need_summary: String(form.get('need_summary') || '').trim(), approved_share: true, approved_by: state.session.user.id, status: 'submitted' })
+  if (error) return setPartnerRequestMessage(dbError(error))
+  closePartnerRequestDialog(); await refreshWorkspace()
+}
+function setPartnerRequestMessage(text) { const box = document.querySelector('#partner-request-notice'); box.textContent = text; box.dataset.type = 'error'; box.hidden = false }
 
 function opportunityCard(item) {
   const contact = item.contacts?.company_name || item.contacts?.display_name || 'Contato'
@@ -376,14 +466,14 @@ function dbError(error) {
   return error.message || 'Não foi possível concluir a operação.'
 }
 async function refreshWorkspace() {
-  try { await loadOrganizations(); await loadOpportunities(); await loadTasks(); await loadContacts(); renderWorkspace() }
+  try { await loadOrganizations(); await loadOpportunities(); await loadTasks(); await loadContacts(); await loadPartnerNetwork(); renderWorkspace() }
   catch (error) { app.querySelector('#notice')?.removeAttribute('hidden'); message(dbError(error)) }
 }
 async function loadWorkspace() {
   try {
     await loadOrganizations()
     if (!state.orgs.length) return renderEmptyOrg()
-    await loadOpportunities(); await loadTasks(); await loadContacts(); renderWorkspace()
+    await loadOpportunities(); await loadTasks(); await loadContacts(); await loadPartnerNetwork(); renderWorkspace()
   } catch (error) {
     renderAuth(); message(dbError(error))
   }
@@ -401,4 +491,3 @@ async function start() {
 }
 
 start()
-
