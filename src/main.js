@@ -222,6 +222,7 @@ function renderWorkspace() {
   document.querySelector('#cancel-partner-profile').addEventListener('click', closePartnerProfileDialog)
   document.querySelector('#partner-profile-form').addEventListener('submit', savePartnerProfile)
   document.querySelectorAll('.request-partner').forEach((button) => button.addEventListener('click', () => openPartnerRequestDialog(button.dataset.id)))
+  document.querySelectorAll('.partner-request-response').forEach((button) => button.addEventListener('click', () => respondToPartnerRequest(button.dataset.id, button.dataset.response)))
   document.querySelector('#close-partner-request').addEventListener('click', closePartnerRequestDialog)
   document.querySelector('#cancel-partner-request').addEventListener('click', closePartnerRequestDialog)
   document.querySelector('#partner-request-form').addEventListener('submit', savePartnerRequest)
@@ -278,7 +279,10 @@ function partnerRequestsContent(requests) {
     const otherId = item.direction === 'sent' ? item.partner_organization_id : item.requesting_organization_id
     const other = state.partners.find((profile) => profile.organization_id === otherId)
     const name = other?.public_name || other?.organizations?.display_name || 'organização parceira'
-    return `<article class="request-row"><div class="request-copy"><b>${item.direction === 'sent' ? 'Enviado para' : 'Recebido de'} ${esc(name)}</b><p>${esc(item.need_summary)}</p><small>${date(item.created_at)}</small></div><span class="result-badge ${item.status === 'accepted' || item.status === 'completed' ? 'won' : ''}">${statusLabels[item.status] || item.status}</span></article>`
+    const actions = item.direction === 'received' && item.status === 'submitted' && ['owner','admin','member'].includes(state.role)
+      ? `<div class="partner-request-actions"><button class="button outline partner-request-response" data-id="${item.id}" data-response="accepted">Aceitar</button><button class="button quiet partner-request-response" data-id="${item.id}" data-response="declined">Recusar</button></div>`
+      : `<span class="result-badge ${item.status === 'accepted' || item.status === 'completed' ? 'won' : ''}">${statusLabels[item.status] || item.status}</span>`
+    return `<article class="request-row"><div class="request-copy"><b>${item.direction === 'sent' ? 'Enviado para' : 'Recebido de'} ${esc(name)}</b><p>${esc(item.need_summary)}</p><small>${date(item.created_at)}</small></div>${actions}</article>`
   }).join('')
 }
 function openPartnerProfileDialog() {
@@ -324,6 +328,11 @@ async function savePartnerRequest(event) {
   closePartnerRequestDialog(); await refreshWorkspace()
 }
 function setPartnerRequestMessage(text) { const box = document.querySelector('#partner-request-notice'); box.textContent = text; box.dataset.type = 'error'; box.hidden = false }
+async function respondToPartnerRequest(id, response) {
+  const { error } = await supabase.rpc('respond_partner_request', { p_request_id: id, p_response: response })
+  if (error) return message(dbError(error))
+  await refreshWorkspace()
+}
 function openResourceDialog() { document.querySelector('#resource-form').reset(); document.querySelector('#resource-notice').hidden = true; document.querySelector('#resource-dialog').showModal() }
 function closeResourceDialog() { document.querySelector('#resource-dialog')?.close() }
 async function saveResource(event) {
