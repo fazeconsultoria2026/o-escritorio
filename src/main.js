@@ -106,7 +106,7 @@ async function loadOpportunities() {
   if (!state.orgId) return
   const { data, error } = await supabase.from('opportunities')
     .select('id,title,stage,status,expected_value,source,next_action_at,created_at,contacts(display_name,company_name)')
-    .eq('organization_id', state.orgId).eq('status', 'open').order('updated_at', { ascending: false }).limit(100)
+    .eq('organization_id', state.orgId).order('updated_at', { ascending: false }).limit(200)
   if (error) throw error
   state.opportunities = data || []
 }
@@ -125,20 +125,27 @@ function renderWorkspace() {
   const org = state.orgs.find((item) => item.id === state.orgId)
   const canCreate = ['owner', 'admin', 'member'].includes(state.role)
   const organizations = state.orgs.map((item) => `<option value="${item.id}" ${item.id === state.orgId ? 'selected' : ''}>${esc(item.display_name)}</option>`).join('')
+  const openOpportunities = state.opportunities.filter((item) => item.status === 'open')
+  const wonOpportunities = state.opportunities.filter((item) => item.status === 'won')
+  const closedOpportunities = state.opportunities.filter((item) => item.status === 'won' || item.status === 'lost')
   const grouped = stages.map(([key, label]) => {
-    const rows = state.opportunities.filter((item) => item.stage === key)
+    const rows = openOpportunities.filter((item) => item.stage === key)
     return `<section class="stage-column" data-stage="${key}"><header><span>${label}</span><b>${rows.length}</b></header><div class="stage-cards">${rows.length ? rows.map(opportunityCard).join('') : '<div class="stage-empty">Nenhuma oportunidade</div>'}</div></section>`
   }).join('')
-  const total = state.opportunities.reduce((sum, item) => sum + Number(item.expected_value || 0), 0)
+  const total = openOpportunities.reduce((sum, item) => sum + Number(item.expected_value || 0), 0)
+  const wonTotal = wonOpportunities.reduce((sum, item) => sum + Number(item.expected_value || 0), 0)
   const taskRows = state.tasks.length ? state.tasks.map(taskCard).join('') : '<div class="tasks-empty">Nenhum acompanhamento em aberto. Use “Adicionar acompanhamento” em uma oportunidade para criar o primeiro.</div>'
+  const closedRows = closedOpportunities.length ? closedOpportunities.slice(0, 10).map(closedOpportunityRow).join('') : '<div class="tasks-empty">Ainda não há oportunidades encerradas.</div>'
   app.innerHTML = `
     <div class="app-shell"><aside class="sidebar"><div class="side-brand"><div class="brand-mark">oe</div><div><b>O Escritório</b><span>GESTÃO CONECTADA</span></div></div><div class="side-label">ESPAÇO DE TRABALHO</div><label class="org-select-label"><select id="org-select">${organizations}</select></label><nav class="side-nav"><a class="nav-item active" href="#"><span>▦</span>Visão geral</a><a class="nav-item" href="#pipeline"><span>◉</span>Oportunidades</a><a class="nav-item" href="#parceiros" title="Em preparação"><span>◇</span>Rede de parceiros <i>em breve</i></a></nav><div class="sidebar-bottom"><div class="avatar">${esc((state.session.user.email || 'U')[0].toUpperCase())}</div><div class="user-meta"><b>${esc(state.session.user.email)}</b><span>${esc(state.role)}</span></div><button id="logout" class="icon-button" aria-label="Sair">↗</button></div></aside>
     <main class="main-content"><header class="topbar"><span>Início <b>/</b> Visão geral</span><span class="location">◉ &nbsp; GARANHUNS, PE</span></header><div class="page-content"><div class="page-heading"><div><p class="eyebrow">PAINEL DE OPERAÇÃO</p><h1>Bom trabalho, ${esc((state.session.user.email || '').split('@')[0])}.</h1><p class="muted">Acompanhe o movimento de ${esc(org?.display_name || 'sua empresa')}.</p></div><button class="button primary" id="new-opportunity" ${canCreate ? '' : 'disabled'}>＋ &nbsp;Nova oportunidade</button></div>
-      <div id="notice" class="notice" hidden></div><section class="metric-grid"><article class="metric-card"><span>Oportunidades abertas</span><strong>${state.opportunities.length}</strong><small>Registros neste espaço</small></article><article class="metric-card"><span>Valor potencial</span><strong>${money(total)}</strong><small>Estimativa do funil atual</small></article><article class="metric-card"><span>Acompanhamentos abertos</span><strong>${state.tasks.length}</strong><small>Tarefas pendentes</small></article><article class="metric-card accent"><span>Seu espaço</span><strong>${esc(org?.display_name || '—')}</strong><small>${segments.find(([key]) => key === org?.segment)?.[1] || 'Negócio'}</small></article></section>
+      <div id="notice" class="notice" hidden></div><section class="metric-grid"><article class="metric-card"><span>Oportunidades abertas</span><strong>${openOpportunities.length}</strong><small>Em andamento no funil</small></article><article class="metric-card"><span>Valor potencial aberto</span><strong>${money(total)}</strong><small>Estimativa das negociações em andamento</small></article><article class="metric-card"><span>Negócios ganhos</span><strong>${wonOpportunities.length}</strong><small>${money(wonTotal)} em valor estimado</small></article><article class="metric-card accent"><span>Acompanhamentos abertos</span><strong>${state.tasks.length}</strong><small>Tarefas pendentes</small></article></section>
       <section class="pipeline-panel" id="pipeline"><div class="panel-heading"><div><h2>Funil de oportunidades</h2><p>Arraste os cartões ou escolha a etapa no próprio cartão</p></div><button class="button outline" id="refresh">Atualizar ↻</button></div><div class="pipeline-board">${grouped}</div></section>
-      <section class="tasks-panel"><div class="panel-heading"><div><h2>Acompanhamentos</h2><p>Tarefas em aberto ligadas às oportunidades</p></div></div><div class="tasks-list">${taskRows}</div></section><p class="privacy-note">Os dados são isolados por organização e protegidos pelas regras de acesso do banco.</p></div></main></div>
+      <section class="tasks-panel"><div class="panel-heading"><div><h2>Acompanhamentos</h2><p>Tarefas em aberto ligadas às oportunidades</p></div></div><div class="tasks-list">${taskRows}</div></section>
+      <section class="tasks-panel results-panel"><div class="panel-heading"><div><h2>Resultados encerrados</h2><p>Oportunidades ganhas ou perdidas recentemente</p></div></div><div class="results-list">${closedRows}</div></section><p class="privacy-note">Os dados são isolados por organização e protegidos pelas regras de acesso do banco.</p></div></main></div>
     <dialog id="opportunity-dialog"><form id="opportunity-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CRM · NOVO REGISTRO</p><h2>Nova oportunidade</h2></div><button type="button" class="icon-button" id="close-dialog" aria-label="Fechar">×</button></div><div id="dialog-notice" class="notice" hidden></div><label>Nome do contato<input name="contact_name" required maxlength="160" placeholder="Nome da pessoa ou empresa"></label><label>Empresa (opcional)<input name="company_name" maxlength="160" placeholder="Razão ou nome comercial"></label><label>O que essa pessoa precisa?<input name="title" required maxlength="180" placeholder="Ex.: Consultoria para abertura de empresa"></label><div class="form-row"><label>Etapa<select name="stage">${stages.map(([key, label]) => `<option value="${key}">${label}</option>`).join('')}</select></label><label>Valor estimado (R$)<input name="expected_value" type="number" min="0" step="0.01" value="0"></label></div><div class="form-row"><label>Origem<input name="source" placeholder="Indicação, evento…"></label><label>Próximo contato<input name="next_action_at" type="date"></label></div><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-dialog">Cancelar</button><button class="button primary" type="submit">Salvar oportunidade</button></div></form></dialog>
-    <dialog id="task-dialog"><form id="task-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CRM · ACOMPANHAMENTO</p><h2>Nova tarefa</h2><p id="task-opportunity-label" class="muted"></p></div><button type="button" class="icon-button" id="close-task-dialog" aria-label="Fechar">×</button></div><div id="task-notice" class="notice" hidden></div><input name="opportunity_id" type="hidden"><label>O que precisa ser feito?<input name="title" required maxlength="180" placeholder="Ex.: Ligar para apresentar a proposta"></label><label>Observações (opcional)<textarea name="description" rows="3" maxlength="2000" placeholder="Detalhes para orientar o acompanhamento"></textarea></label><label>Prazo<input name="due_at" type="date"></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-task-dialog">Cancelar</button><button class="button primary" type="submit">Salvar acompanhamento</button></div></form></dialog>`
+    <dialog id="task-dialog"><form id="task-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CRM · ACOMPANHAMENTO</p><h2>Nova tarefa</h2><p id="task-opportunity-label" class="muted"></p></div><button type="button" class="icon-button" id="close-task-dialog" aria-label="Fechar">×</button></div><div id="task-notice" class="notice" hidden></div><input name="opportunity_id" type="hidden"><label>O que precisa ser feito?<input name="title" required maxlength="180" placeholder="Ex.: Ligar para apresentar a proposta"></label><label>Observações (opcional)<textarea name="description" rows="3" maxlength="2000" placeholder="Detalhes para orientar o acompanhamento"></textarea></label><label>Prazo<input name="due_at" type="date"></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-task-dialog">Cancelar</button><button class="button primary" type="submit">Salvar acompanhamento</button></div></form></dialog>
+    <dialog id="outcome-dialog"><form id="outcome-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CRM · ENCERRAMENTO</p><h2>Registrar resultado</h2><p id="outcome-opportunity-label" class="muted"></p></div><button type="button" class="icon-button" id="close-outcome-dialog" aria-label="Fechar">×</button></div><div id="outcome-notice" class="notice" hidden></div><input name="opportunity_id" type="hidden"><label>Resultado<select name="status" id="outcome-status"><option value="won">Ganha</option><option value="lost">Perdida</option></select></label><label id="loss-reason-field">Motivo da perda (opcional)<textarea name="loss_reason" rows="3" maxlength="1000" placeholder="Ex.: Prazo, preço ou escolha por outro fornecedor"></textarea></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-outcome-dialog">Cancelar</button><button class="button primary" type="submit">Salvar resultado</button></div></form></dialog>`
   document.querySelector('#org-select').addEventListener('change', async (event) => { state.orgId = event.target.value; state.role = state.orgs.find((item) => item.id === state.orgId)?.role || ''; await refreshWorkspace() })
   document.querySelector('#logout').addEventListener('click', () => supabase.auth.signOut())
   document.querySelector('#new-opportunity').addEventListener('click', () => document.querySelector('#opportunity-dialog').showModal())
@@ -148,6 +155,11 @@ function renderWorkspace() {
   document.querySelector('#task-form').addEventListener('submit', saveTask)
   document.querySelector('#close-task-dialog').addEventListener('click', closeTaskDialog)
   document.querySelector('#cancel-task-dialog').addEventListener('click', closeTaskDialog)
+  document.querySelector('#outcome-form').addEventListener('submit', saveOutcome)
+  document.querySelector('#close-outcome-dialog').addEventListener('click', closeOutcomeDialog)
+  document.querySelector('#cancel-outcome-dialog').addEventListener('click', closeOutcomeDialog)
+  document.querySelector('#outcome-status').addEventListener('change', updateLossReasonVisibility)
+  document.querySelectorAll('.record-outcome').forEach((button) => button.addEventListener('click', () => openOutcomeDialog(button.dataset.id)))
   document.querySelectorAll('.stage-select').forEach((select) => select.addEventListener('change', (event) => changeOpportunityStage(event.currentTarget.dataset.id, event.currentTarget.value)))
   document.querySelectorAll('.add-task').forEach((button) => button.addEventListener('click', () => openTaskDialog(button.dataset.id)))
   document.querySelectorAll('.complete-task').forEach((button) => button.addEventListener('click', () => completeTask(button.dataset.id)))
@@ -167,7 +179,12 @@ function opportunityCard(item) {
   const contact = item.contacts?.company_name || item.contacts?.display_name || 'Contato'
   const editable = ['owner', 'admin', 'member'].includes(state.role)
   const stageOptions = stages.map(([key, label]) => `<option value="${key}" ${key === item.stage ? 'selected' : ''}>${label}</option>`).join('')
-  return `<article class="opportunity-card" draggable="${editable}" data-id="${item.id}"><div class="card-top"><span class="source-dot"></span><span>${esc(item.source || 'Origem não informada')}</span></div><h3>${esc(item.title)}</h3><p>${esc(contact)}</p><div class="card-bottom"><b>${money(item.expected_value)}</b><span>${date(item.next_action_at)}</span></div><label class="stage-mover">Etapa<select class="stage-select" data-id="${item.id}" aria-label="Mover ${esc(item.title)} para outra etapa" ${editable ? '' : 'disabled'}>${stageOptions}</select></label><button class="task-add-button add-task" data-id="${item.id}" ${editable ? '' : 'disabled'}>＋ Adicionar acompanhamento</button></article>`
+  return `<article class="opportunity-card" draggable="${editable}" data-id="${item.id}"><div class="card-top"><span class="source-dot"></span><span>${esc(item.source || 'Origem não informada')}</span></div><h3>${esc(item.title)}</h3><p>${esc(contact)}</p><div class="card-bottom"><b>${money(item.expected_value)}</b><span>${date(item.next_action_at)}</span></div><label class="stage-mover">Etapa<select class="stage-select" data-id="${item.id}" aria-label="Mover ${esc(item.title)} para outra etapa" ${editable ? '' : 'disabled'}>${stageOptions}</select></label><button class="task-add-button add-task" data-id="${item.id}" ${editable ? '' : 'disabled'}>＋ Adicionar acompanhamento</button><button class="outcome-link record-outcome" data-id="${item.id}" ${editable ? '' : 'disabled'}>Registrar como ganha ou perdida</button></article>`
+}
+function closedOpportunityRow(item) {
+  const won = item.status === 'won'
+  const contact = item.contacts?.company_name || item.contacts?.display_name || 'Contato'
+  return `<article class="task-card result-row"><div class="task-copy"><b>${esc(item.title)}</b><span>${esc(contact)} · ${money(item.expected_value)}</span>${!won && item.loss_reason ? `<p>Motivo: ${esc(item.loss_reason)}</p>` : ''}</div><span class="result-badge ${won ? 'won' : 'lost'}">${won ? 'Ganha' : 'Perdida'}</span></article>`
 }
 function taskCard(task) {
   const deadline = task.due_at ? date(task.due_at) : 'Sem prazo'
@@ -185,6 +202,39 @@ function openTaskDialog(opportunityId) {
   document.querySelector('#task-dialog').showModal()
 }
 function closeTaskDialog() { document.querySelector('#task-dialog')?.close() }
+function openOutcomeDialog(opportunityId) {
+  const opportunity = state.opportunities.find((item) => item.id === opportunityId)
+  if (!opportunity) return
+  const form = document.querySelector('#outcome-form')
+  form.reset()
+  form.elements.namedItem('opportunity_id').value = opportunityId
+  document.querySelector('#outcome-opportunity-label').textContent = opportunity.title
+  document.querySelector('#outcome-notice').hidden = true
+  updateLossReasonVisibility()
+  document.querySelector('#outcome-dialog').showModal()
+}
+function closeOutcomeDialog() { document.querySelector('#outcome-dialog')?.close() }
+function updateLossReasonVisibility() {
+  const lost = document.querySelector('#outcome-status').value === 'lost'
+  document.querySelector('#loss-reason-field').hidden = !lost
+}
+async function saveOutcome(event) {
+  event.preventDefault()
+  const form = new FormData(event.currentTarget)
+  const opportunityId = form.get('opportunity_id')
+  const status = form.get('status')
+  const { error } = await supabase.from('opportunities').update({
+    status,
+    loss_reason: status === 'lost' ? (form.get('loss_reason') || null) : null,
+  }).eq('organization_id', state.orgId).eq('id', opportunityId)
+  if (error) {
+    const box = document.querySelector('#outcome-notice')
+    box.textContent = dbError(error); box.dataset.type = 'error'; box.hidden = false
+    return
+  }
+  closeOutcomeDialog()
+  await refreshWorkspace()
+}
 async function changeOpportunityStage(opportunityId, nextStage) {
   const opportunity = state.opportunities.find((item) => item.id === opportunityId)
   if (!opportunity || opportunity.stage === nextStage) return
