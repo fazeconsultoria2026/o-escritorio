@@ -332,8 +332,9 @@ async function saveContact(event) {
     notes: String(form.get('notes') || '').trim() || null,
     contact_consent_at: consent ? new Date().toISOString() : null,
   }
+  const { organization_id: _organizationId, ...editableFields } = payload
   const result = state.editingContactId
-    ? await supabase.from('contacts').update(payload).eq('organization_id', state.orgId).eq('id', state.editingContactId)
+    ? await supabase.from('contacts').update(editableFields).eq('organization_id', state.orgId).eq('id', state.editingContactId)
     : await supabase.from('contacts').insert(payload)
   if (result.error) return setContactMessage(dbError(result.error))
   closeContactDialog()
