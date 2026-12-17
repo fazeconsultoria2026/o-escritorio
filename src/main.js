@@ -19,8 +19,8 @@ const mvpMilestones = [
   { title: 'Acesso e espaços de trabalho', status: 'active', detail: 'Conta, organização e acesso multiempresa ativos' },
   { title: 'CRM comercial', status: 'active', detail: 'Oportunidades, etapas, acompanhamentos e resultados ativos' },
   { title: 'Agenda de contatos', status: 'active', detail: 'Cadastro, busca e edição ativos' },
-  { title: 'Rede de parceiros', status: 'partial', detail: 'Catálogo e pedidos ativos; aceitar ou recusar aguarda migração' },
-  { title: 'Reservas dos espaços físicos', status: 'pending', detail: 'Código pronto; ativação aguarda migração do banco' },
+  { title: 'Rede de parceiros', status: 'active', detail: 'Catálogo, pedidos e respostas entre parceiros ativos' },
+  { title: 'Reservas dos espaços físicos', status: 'active', detail: 'Cadastro, solicitações, confirmações e controle de conflitos ativos' },
 ]
 let state = { session: null, orgs: [], orgId: '', opportunities: [], tasks: [], contacts: [], partners: [], ownPartnerProfile: null, partnerRequests: [], bookableResources: [], reservations: [], reservationSchemaReady: true, role: '', busy: false, editingContactId: '' }
 
