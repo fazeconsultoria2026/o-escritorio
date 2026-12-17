@@ -15,7 +15,7 @@ const stages = [
   ['lead_received', 'Novos leads'], ['contacted', 'Em contato'], ['qualified', 'Qualificados'],
   ['proposal_sent', 'Proposta enviada'], ['negotiation', 'Negociação'],
 ]
-let state = { session: null, orgs: [], orgId: '', opportunities: [], tasks: [], contacts: [], partners: [], ownPartnerProfile: null, partnerRequests: [], bookableResources: [], reservations: [], reservationSchemaReady: true, role: '', busy: false, editingContactId: '' }
+let state = { session: null, orgs: [], orgId: '', opportunities: [], tasks: [], contacts: [], members: [], invitationCode: '', partners: [], ownPartnerProfile: null, partnerRequests: [], bookableResources: [], reservations: [], reservationSchemaReady: true, role: '', busy: false, editingContactId: '' }
 
 function esc(value = '') {
   return String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
@@ -86,10 +86,45 @@ async function loadOrganizations() {
   if (!state.orgId || !state.orgs.some((org) => org.id === state.orgId)) state.orgId = state.orgs[0]?.id || ''
   state.role = state.orgs.find((org) => org.id === state.orgId)?.role || ''
 }
+async function loadMembers() {
+  if (!state.orgId) return
+  const { data, error } = await supabase.from('organization_memberships').select('user_id,role,active,created_at').eq('organization_id', state.orgId).eq('active', true).order('created_at')
+  if (error) throw error
+  state.members = data || []
+}
+function teamMembersContent(members) {
+  if (!members.length) return '<div class="tasks-empty">Nenhum integrante ativo listado.</div>'
+  const labels = { owner: 'Proprietário', admin: 'Administrador', member: 'Integrante', viewer: 'Leitura' }
+  return members.map((item, index) => `<article class="team-member-row"><div class="contact-avatar">${item.user_id === state.session.user.id ? 'V' : '•'}</div><div class="team-member-copy"><b>${item.user_id === state.session.user.id ? 'Você' : `Integrante ${index}`}</b><span>Entrada em ${date(item.created_at)}</span></div><span class="role-badge">${labels[item.role] || item.role}</span></article>`).join('')
+}
+async function acceptOrganizationInvite(event) {
+  event.preventDefault()
+  const form = new FormData(event.currentTarget)
+  const { data, error } = await supabase.rpc('accept_organization_invite', { p_invite_id: String(form.get('invite_id') || '').trim() })
+  if (error) return message(error.code === '42501' ? 'Confirme o e-mail da sua conta antes de aceitar o convite.' : dbError(error))
+  state.orgId = data; state.invitationCode = ''
+  await loadWorkspace()
+}
+async function createTeamInvite(event) {
+  event.preventDefault()
+  const form = new FormData(event.currentTarget)
+  const { data, error } = await supabase.rpc('create_organization_invite', { p_org_id: state.orgId, p_email: String(form.get('email') || '').trim().toLowerCase(), p_role: form.get('role') })
+  if (error) {
+    const box = document.querySelector('#team-invite-notice'); box.textContent = dbError(error); box.dataset.type = 'error'; box.hidden = false
+    return
+  }
+  state.invitationCode = data; state.showInviteForm = false
+  await refreshWorkspace()
+}
+async function copyInvitationCode() {
+  try { await navigator.clipboard.writeText(state.invitationCode); message('Código de convite copiado.', 'success') }
+  catch { message('Não foi possível copiar automaticamente. Selecione e copie o código exibido.', 'error') }
+}
 
 function renderEmptyOrg() {
-  app.innerHTML = `<main class="empty-layout"><div class="empty-card"><div class="brand-mark">oe</div><p class="eyebrow">PRIMEIRO PASSO</p><h1>Vamos organizar sua empresa.</h1><p class="muted">Crie o espaço da organização que será usado para seus contatos, equipe e oportunidades.</p><div id="notice" class="notice" hidden></div><form id="org-form" class="form-stack"><label>Nome da empresa ou atividade<input name="name" required minlength="2" maxlength="120" placeholder="Ex.: Faze Consultoria"></label><label>Segmento<select name="segment">${segments.map(([key, label]) => `<option value="${key}">${label}</option>`).join('')}</select></label><button class="button primary" type="submit">Criar espaço de gestão</button></form><button id="logout" class="link-button">Sair da conta</button></div></main>`
+  app.innerHTML = `<main class="empty-layout"><div class="empty-card"><div class="brand-mark">oe</div><p class="eyebrow">PRIMEIRO PASSO</p><h1>Vamos organizar sua empresa.</h1><p class="muted">Crie o espaço da organização que será usado para seus contatos, equipe e oportunidades. Se recebeu um convite, aceite-o abaixo.</p><div id="notice" class="notice" hidden></div><form id="org-form" class="form-stack"><label>Nome da empresa ou atividade<input name="name" required minlength="2" maxlength="120" placeholder="Ex.: Faze Consultoria"></label><label>Segmento<select name="segment">${segments.map(([key, label]) => `<option value="${key}">${label}</option>`).join('')}</select></label><button class="button primary" type="submit">Criar espaço de gestão</button></form><div class="join-invite"><h2>Entrar por convite</h2><p>Use o código recebido da pessoa administradora da organização.</p><form id="accept-invite-form" class="form-stack"><label>Código do convite<input name="invite_id" required placeholder="Cole o código de convite"></label><button class="button outline" type="submit">Aceitar convite</button></form></div><button id="logout" class="link-button">Sair da conta</button></div></main>`
   document.querySelector('#org-form').addEventListener('submit', createOrganization)
+  document.querySelector('#accept-invite-form').addEventListener('submit', acceptOrganizationInvite)
   document.querySelector('#logout').addEventListener('click', () => supabase.auth.signOut())
 }
 
@@ -179,13 +214,14 @@ function renderWorkspace() {
   const taskRows = state.tasks.length ? state.tasks.map(taskCard).join('') : '<div class="tasks-empty">Nenhum acompanhamento em aberto. Use “Adicionar acompanhamento” em uma oportunidade para criar o primeiro.</div>'
   const closedRows = closedOpportunities.length ? closedOpportunities.slice(0, 10).map(closedOpportunityRow).join('') : '<div class="tasks-empty">Ainda não há oportunidades encerradas.</div>'
   app.innerHTML = `
-    <div class="app-shell"><aside class="sidebar"><div class="side-brand"><div class="brand-mark">oe</div><div><b>O Escritório</b><span>GESTÃO CONECTADA</span></div></div><div class="side-label">ESPAÇO DE TRABALHO</div><label class="org-select-label"><select id="org-select">${organizations}</select></label><nav class="side-nav"><a class="nav-item active" href="#"><span>▦</span>Visão geral</a><a class="nav-item" href="#pipeline"><span>◉</span>Oportunidades</a><a class="nav-item" href="#contacts"><span>♙</span>Contatos</a><a class="nav-item" href="#partners"><span>◇</span>Rede de parceiros</a><a class="nav-item" href="#reservations"><span>▣</span>Espaços e reservas</a></nav><div class="sidebar-bottom"><div class="avatar">${esc((state.session.user.email || 'U')[0].toUpperCase())}</div><div class="user-meta"><b>${esc(state.session.user.email)}</b><span>${esc(state.role)}</span></div><button id="logout" class="icon-button" aria-label="Sair">↗</button></div></aside>
+    <div class="app-shell"><aside class="sidebar"><div class="side-brand"><div class="brand-mark">oe</div><div><b>O Escritório</b><span>GESTÃO CONECTADA</span></div></div><div class="side-label">ESPAÇO DE TRABALHO</div><label class="org-select-label"><select id="org-select">${organizations}</select></label><nav class="side-nav"><a class="nav-item active" href="#"><span>▦</span>Visão geral</a><a class="nav-item" href="#pipeline"><span>◉</span>Oportunidades</a><a class="nav-item" href="#contacts"><span>♙</span>Contatos</a><a class="nav-item" href="#team"><span>♧</span>Equipe</a><a class="nav-item" href="#partners"><span>◇</span>Rede de parceiros</a><a class="nav-item" href="#reservations"><span>▣</span>Espaços e reservas</a></nav><div class="sidebar-bottom"><div class="avatar">${esc((state.session.user.email || 'U')[0].toUpperCase())}</div><div class="user-meta"><b>${esc(state.session.user.email)}</b><span>${esc(state.role)}</span></div><button id="logout" class="icon-button" aria-label="Sair">↗</button></div></aside>
     <main class="main-content"><header class="topbar"><span>Início <b>/</b> Visão geral</span><span class="location">◉ &nbsp; GARANHUNS, PE</span></header><div class="page-content"><div class="page-heading"><div><p class="eyebrow">PAINEL DE OPERAÇÃO</p><h1>Bom trabalho, ${esc((state.session.user.email || '').split('@')[0])}.</h1><p class="muted">Acompanhe o movimento de ${esc(org?.display_name || 'sua empresa')}.</p></div><button class="button primary" id="new-opportunity" ${canCreate ? '' : 'disabled'}>＋ &nbsp;Nova oportunidade</button></div>
       <div id="notice" class="notice" hidden></div><section class="metric-grid"><article class="metric-card"><span>Oportunidades abertas</span><strong>${openOpportunities.length}</strong><small>Em andamento no funil</small></article><article class="metric-card"><span>Valor potencial aberto</span><strong>${money(total)}</strong><small>Estimativa das negociações em andamento</small></article><article class="metric-card"><span>Negócios ganhos</span><strong>${wonOpportunities.length}</strong><small>${money(wonTotal)} em valor estimado</small></article><article class="metric-card accent"><span>Acompanhamentos abertos</span><strong>${state.tasks.length}</strong><small>Tarefas pendentes</small></article></section>
       <section class="pipeline-panel" id="pipeline"><div class="panel-heading"><div><h2>Funil de oportunidades</h2><p>Arraste os cartões ou escolha a etapa no próprio cartão</p></div><button class="button outline" id="refresh">Atualizar ↻</button></div><div class="pipeline-board">${grouped}</div></section>
       <section class="tasks-panel"><div class="panel-heading"><div><h2>Acompanhamentos</h2><p>Tarefas em aberto ligadas às oportunidades</p></div></div><div class="tasks-list">${taskRows}</div></section>
       <section class="tasks-panel results-panel"><div class="panel-heading"><div><h2>Resultados encerrados</h2><p>Oportunidades ganhas ou perdidas recentemente</p></div></div><div class="results-list">${closedRows}</div></section>
       <section class="contacts-panel" id="contacts"><div class="panel-heading"><div><h2>Agenda de contatos</h2><p>Contatos e empresas deste espaço de trabalho</p></div><button class="button primary" id="new-contact" ${canCreate ? '' : 'disabled'}>＋ Novo contato</button></div><div class="contacts-toolbar"><input id="contact-search" type="search" placeholder="Buscar por nome, empresa ou e-mail" aria-label="Buscar contatos"><span>${state.contacts.length} contatos</span></div><div class="contacts-list" id="contacts-list">${contactsContent(state.contacts, canCreate)}</div></section>
+      <section class="team-panel" id="team"><div class="panel-heading"><div><h2>Equipe e convites</h2><p>${state.members.length} integrante(s) ativo(s) neste espaço de trabalho</p></div><button class="button outline" id="new-team-invite" ${['owner','admin'].includes(state.role) ? '' : 'disabled'}>Convidar integrante</button></div><div class="team-summary">${teamMembersContent(state.members)}</div><form id="team-invite-form" class="team-invite-form" ${state.showInviteForm ? '' : 'hidden'}><div id="team-invite-notice" class="notice" hidden></div><div class="form-row"><label>E-mail do convidado<input name="email" type="email" required maxlength="254" placeholder="pessoa@empresa.com"></label><label>Acesso<select name="role"><option value="member">Integrante</option><option value="admin">Administrador</option><option value="viewer">Somente leitura</option></select></label></div><p class="tiny muted">O código de convite será mostrado aqui. Compartilhe-o com a pessoa por seu canal habitual; a plataforma não envia e-mail automaticamente. O convidado precisa confirmar o e-mail da conta antes de aceitar.</p><button class="button primary" type="submit">Criar convite</button></form>${state.invitationCode ? `<div class="invite-code-card"><div><b>Convite criado</b><span>Compartilhe este código com o e-mail indicado. A pessoa deve entrar na conta com esse mesmo e-mail.</span><code>${esc(state.invitationCode)}</code></div><button class="button outline" id="copy-invitation">Copiar código</button></div>` : ''}<div class="team-accept"><div><b>Recebeu um convite?</b><span>Insira o código para entrar neste espaço. O convite só funciona para o e-mail ao qual foi enviado.</span></div><form id="workspace-accept-invite" class="inline-invite-form"><input name="invite_id" required placeholder="Código do convite"><button class="button outline" type="submit">Aceitar convite</button></form></div></section>
       <section class="partners-panel" id="partners"><div class="panel-heading"><div><h2>Rede de parceiros</h2><p>Encontre serviços dentro do ecossistema e apresente sua própria organização</p></div><button class="button primary" id="manage-partner-profile" ${['owner','admin'].includes(state.role) ? '' : 'disabled'}>${state.ownPartnerProfile ? 'Editar meu perfil' : 'Criar meu perfil'}</button></div><div class="own-profile-note">${state.ownPartnerProfile ? `<b>${esc(state.ownPartnerProfile.public_name || org?.display_name)}</b><span>${state.ownPartnerProfile.status === 'published' ? 'Perfil publicado no catálogo' : 'Perfil em rascunho, ainda não aparece para parceiros'}</span>` : '<span>Publique um perfil para que outras organizações encontrem seus serviços.</span>'}</div><div class="partner-grid">${state.partners.length ? state.partners.map((partner) => partnerCard(partner, canCreate)).join('') : '<div class="tasks-empty">Ainda não há perfis publicados de outras organizações. Convide parceiros para apresentarem seus serviços aqui.</div>'}</div><div class="panel-heading request-heading"><div><h2>Pedidos de serviço</h2><p>Pedidos enviados e recebidos por esta organização</p></div></div><div class="request-list">${partnerRequestsContent(state.partnerRequests)}</div></section>
       <section class="reservations-panel" id="reservations"><div class="panel-heading"><div><h2>Espaços e reservas</h2><p>Salas de reunião, mesas privativas e estúdio de podcast</p></div><button class="button primary" id="new-resource" ${['owner','admin'].includes(state.role) ? '' : 'disabled'}>Cadastrar espaço</button></div>${state.reservationSchemaReady ? `<div class="reservation-columns"><div><h3>Espaços disponíveis</h3><div class="resource-grid">${state.bookableResources.filter((resource) => resource.active).length ? state.bookableResources.filter((resource) => resource.active).map(resourceCard).join('') : '<div class="tasks-empty">Nenhum espaço cadastrado ainda. Cadastre as salas, mesas ou o estúdio disponíveis.</div>'}</div></div><div><h3>Reservas e solicitações</h3><div class="reservation-list">${state.reservations.length ? state.reservations.map(reservationCard).join('') : '<div class="tasks-empty">Nenhuma reserva neste espaço de trabalho.</div>'}</div></div></div>` : '<div class="reservation-setup"><b>Preparando agenda de reservas</b><p>A estrutura segura de reservas está no repositório. Aplique a nova migração SQL no projeto Supabase para ativar este módulo.</p></div>'}</section>
       <p class="privacy-note">Os dados são isolados por organização. Um pedido só é enviado após você autorizar o compartilhamento do texto com o parceiro escolhido.</p></div></main></div>
@@ -217,6 +253,10 @@ function renderWorkspace() {
   document.querySelector('#contact-form').addEventListener('submit', saveContact)
   document.querySelector('#contact-search').addEventListener('input', filterContacts)
   document.querySelectorAll('.edit-contact').forEach((button) => button.addEventListener('click', () => openContactDialog(button.dataset.id)))
+  document.querySelector('#new-team-invite').addEventListener('click', () => { state.showInviteForm = !state.showInviteForm; renderWorkspace() })
+  document.querySelector('#team-invite-form').addEventListener('submit', createTeamInvite)
+  document.querySelector('#workspace-accept-invite').addEventListener('submit', acceptOrganizationInvite)
+  document.querySelector('#copy-invitation')?.addEventListener('click', copyInvitationCode)
   document.querySelector('#manage-partner-profile').addEventListener('click', openPartnerProfileDialog)
   document.querySelector('#close-partner-profile').addEventListener('click', closePartnerProfileDialog)
   document.querySelector('#cancel-partner-profile').addEventListener('click', closePartnerProfileDialog)
@@ -563,14 +603,14 @@ function dbError(error) {
   return error.message || 'Não foi possível concluir a operação.'
 }
 async function refreshWorkspace() {
-  try { await loadOrganizations(); await loadOpportunities(); await loadTasks(); await loadContacts(); await loadPartnerNetwork(); await loadReservations(); renderWorkspace() }
+  try { await loadOrganizations(); await loadMembers(); await loadOpportunities(); await loadTasks(); await loadContacts(); await loadPartnerNetwork(); await loadReservations(); renderWorkspace() }
   catch (error) { app.querySelector('#notice')?.removeAttribute('hidden'); message(dbError(error)) }
 }
 async function loadWorkspace() {
   try {
     await loadOrganizations()
     if (!state.orgs.length) return renderEmptyOrg()
-    await loadOpportunities(); await loadTasks(); await loadContacts(); await loadPartnerNetwork(); await loadReservations(); renderWorkspace()
+    await loadMembers(); await loadOpportunities(); await loadTasks(); await loadContacts(); await loadPartnerNetwork(); await loadReservations(); renderWorkspace()
   } catch (error) {
     renderAuth(); message(dbError(error))
   }
