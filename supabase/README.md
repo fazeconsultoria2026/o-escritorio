@@ -1,51 +1,37 @@
-# Backend inicial — O Escritório
+# Banco de dados — O Escritório
 
-Esta pasta contém a primeira migração do banco multiempresa usando Supabase Auth e PostgreSQL. A escolha é um adaptador inicial para avançar com autenticação e regras de acesso no banco; o modelo relacional pode migrar para PostgreSQL gerenciado em outro provedor.
+O Supabase é o backend do protótipo. O projeto conectado para desenvolvimento é `o-escritorio-dev` (`jhracuqmgejagduzrlzz`), na região de São Paulo. Não use o projeto de produção para esta etapa.
 
-## O que a migração cria
+## Estrutura disponível
 
-- Organizações e vínculos com papéis de proprietário, administrador, membro e leitura.
-- Criação de organização com inclusão atômica do primeiro proprietário.
-- Convites por e-mail com aceite apenas pelo usuário autenticado com endereço confirmado.
-- Contatos, oportunidades, tarefas e catálogo de serviços pertencentes a uma única organização.
-- Perfis publicados de parceiros e solicitações que ficam visíveis somente às organizações participantes.
-- Políticas RLS para leitura e gravação, permissões por coluna para impedir a troca de organização dos registros e chaves estrangeiras compostas para bloquear referências cruzadas entre empresas.
-- Registro de alterações em contatos, oportunidades e tarefas, sem copiar conteúdo pessoal para a trilha de auditoria.
+- Organizações, equipe, papéis e convites vinculados à organização.
+- Contatos, oportunidades, tarefas e funis configurados por segmento.
+- Catálogo de serviços, perfis de parceiros e pedidos de serviço.
+- Recursos reserváveis e solicitações de espaço.
+- Contas a receber e a pagar com baixa manual.
+- Registro de alterações e políticas de isolamento por organização.
 
-## Fluxos disponíveis no banco
+As tabelas de negócio em `public` usam Row Level Security. As políticas limitam os registros à organização da pessoa autenticada, com exceções específicas para perfis publicados no catálogo de parceiros.
 
-1. Criar organização: RPC `create_organization(p_name, p_segment)`.
-2. Criar oportunidade junto com o contato: RPC `create_opportunity(p_organization_id, p_contact_name, p_title, ...)`. A função confere o vínculo e o papel da pessoa antes de inserir os dois registros.
-3. Criar convite: RPC `create_organization_invite(p_org_id, p_email, p_role)`. O banco registra o convite, mas o envio de e-mail ainda depende de uma função confiável ou provedor de e-mail.
-4. Aceitar convite: RPC `accept_organization_invite(p_invite_id)`; exige login e e-mail confirmado, e o e-mail do usuário precisa corresponder ao convite.
-5. Remover membro: RPC `remove_organization_member(p_org_id, p_user_id)`, respeitando os limites de proprietário e administrador.
-6. Gerenciar CRM, tarefas e catálogo usando a sessão autenticada do Supabase. O banco aplica as regras RLS em todas as requisições.
+## Estado das migrações
 
-## Aplicar em ambiente Supabase
+Os arquivos em `migrations/` descrevem a estrutura aplicada. O núcleo e as migrações de reservas e respostas de parceiros foram executados anteriormente pelo Editor SQL; essas execuções não foram gravadas no histórico gerenciado de migrações do Supabase.
 
-1. Criar um projeto de desenvolvimento separado do projeto de produção.
-2. Instalar e autenticar a CLI do Supabase na máquina de desenvolvimento.
-3. Na raiz do projeto, executar `supabase init` se ainda não houver configuração e depois vincular a pasta ao projeto de desenvolvimento com `supabase link`.
-4. Revisar a migração com a equipe técnica e aplicar no projeto de desenvolvimento por `supabase db push`.
-5. Configurar provedores de login, URL de retorno, regras de convite e domínio de e-mail.
-6. Manter apenas a chave pública do projeto no navegador. A chave de serviço permanece em função de servidor e nunca entra em HTML ou JavaScript entregue ao cliente.
+As migrações de catálogo público e financeiro (`20261217000300_public_partner_service_catalog.sql` e `20261217000400_receivables.sql`) foram aplicadas pela conexão Supabase em 17/12/2026. O Supabase registrou versões próprias para essas duas aplicações, diferentes dos nomes locais.
 
-Esta migração ainda não foi aplicada a um projeto Supabase; não há credenciais ou projeto remoto configurados neste repositório.
+**Não rode `supabase db push` nem reaplique os arquivos iniciais completos.** Primeiro é necessário reconciliar as migrações já executadas manualmente com o histórico remoto e alinhar os identificadores de versão. Repetir a migração inicial causa conflitos com tipos e tabelas existentes.
 
-## Pendências antes de usar dados reais
+## Operações ainda manuais ou pendentes
 
-- Encaminhar convites por e-mail em função confiável e limitar repetição/abuso de envio.
-- Criar fluxo de resposta a solicitações de parceiros e restringir transições de status a RPCs autorizadas.
-- Configurar limites de tamanho, retenção, exclusão/exportação de titular, backups, recuperação e monitoramento.
-- Revisar as regras com profissional técnico e de privacidade e testar isolamento com usuários de duas organizações antes de abrir o piloto.
-- Completar recuperação de senha, convites com envio de e-mail e convite/entrada de usuários na organização pela interface.
-- A aplicação web inicial está na raiz (`src/`): autenticação por e-mail, criação/seleção de organização e funil de oportunidades conectado ao banco. Ela requer esta migração aplicada para funcionar além da tela de configuração.
-- Definir gestão de anexos em bucket privado, com políticas próprias e links temporários.
-- Adicionar tratamento de conflitos, paginação e erros de rede na interface.
+- Convites de equipe são criados no banco, mas a pessoa administradora compartilha o código manualmente; ainda não há envio automático de e-mail.
+- Pedidos entre parceiros registram solicitações e respostas, mas não fazem contratação, repasse ou pagamento.
+- Contas a receber e a pagar são controles internos. Não emitem boletos, Pix, notas fiscais ou movimentações bancárias.
+- Não use dados reais de clientes até concluir validação de acesso entre organizações, retenção, exportação, exclusão, backup e recuperação.
 
-## Limites de escopo
+## Segurança operacional
 
-As tabelas são núcleo de CRM e operação geral. Não armazenar prontuários clínicos, documentos confidenciais de processos ou contabilidade técnica nesta primeira versão. A tabela de oportunidades guarda dados comerciais mínimos; informações de clientes finais só devem ser registradas quando a organização determinar finalidade, acesso e retenção adequados.
-
-As funções de convite criam e aceitam registros, mas não enviam e-mail. Perfis de parceiro publicados ficam legíveis para qualquer usuário autenticado, enquanto solicitações específicas continuam limitadas aos participantes.
+- No navegador, use apenas a URL e a chave pública (`sb_publishable_...`).
+- Nunca use uma chave secreta ou `service_role` em `VITE_`, JavaScript entregue ao navegador, GitHub ou chat.
+- A conexão administrativa do Supabase usada para aplicar as migrações fica vinculada à integração autenticada; não copie credenciais administrativas para arquivos do projeto.
+- Antes de disponibilizar o piloto, revisar políticas de acesso, configurar recuperação de conta, domínio e remetente de e-mail, backups e monitoramento.
 
