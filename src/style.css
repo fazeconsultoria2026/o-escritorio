@@ -37,4 +37,5 @@ dialog{border:0;padding:0;width:min(100% - 28px,560px);max-height:90vh;border-ra
 @media(max-width:700px){.operations-alert-grid{grid-template-columns:1fr;padding:12px}.operations-alert{gap:8px}.operations-alert-copy b{font-size:9px}}
 
 .segment-detail-fields{margin:2px 0 6px;padding:13px;border:1px solid #e6ece5;border-radius:10px;background:#f9fbf8}.segment-detail-fields h3{margin:0 0 11px;color:#496156;font-size:11px}.segment-detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}.segment-detail-grid label{display:grid;gap:7px;font-size:11px;font-weight:700;color:#40534b}.segment-detail-grid input,.segment-detail-grid select{width:100%;height:40px;border:1px solid #dfe5df;border-radius:8px;background:#fff;padding:0 10px;color:#213a31;font:inherit;font-size:11px}.segment-detail-grid input:focus,.segment-detail-grid select:focus{outline:none;border-color:#5f967e;box-shadow:0 0 0 3px #e7f1e9}@media(max-width:600px){.segment-detail-grid{grid-template-columns:1fr}}
+.task-overdue{background:#fffaf8}.overdue-label{color:#a34d3f;font-weight:700}.task-overdue .task-copy b{color:#8e3b30}
 
