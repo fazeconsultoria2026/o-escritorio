@@ -15,7 +15,7 @@ const stages = [
   ['lead_received', 'Novos leads'], ['contacted', 'Em contato'], ['qualified', 'Qualificados'],
   ['proposal_sent', 'Proposta enviada'], ['negotiation', 'Negociação'],
 ]
-let state = { session: null, orgs: [], orgId: '', opportunities: [], tasks: [], contacts: [], partners: [], ownPartnerProfile: null, partnerRequests: [], role: '', busy: false, editingContactId: '' }
+let state = { session: null, orgs: [], orgId: '', opportunities: [], tasks: [], contacts: [], partners: [], ownPartnerProfile: null, partnerRequests: [], bookableResources: [], reservations: [], reservationSchemaReady: true, role: '', busy: false, editingContactId: '' }
 
 function esc(value = '') {
   return String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
@@ -148,6 +148,21 @@ async function loadPartnerNetwork() {
   ].sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
 }
 
+async function loadReservations() {
+  if (!state.orgId) return
+  const [resources, reservations] = await Promise.all([
+    supabase.from('bookable_resources').select('id,organization_id,organization_label,name,space_type,description,capacity,hourly_rate,opening_time,closing_time,active').order('name').limit(200),
+    supabase.from('space_reservations').select('id,resource_id,requesting_organization_id,starts_at,ends_at,status,purpose,created_at,bookable_resources(name,organization_id,organization_label,space_type,hourly_rate)').order('starts_at', { ascending: true }).limit(200),
+  ])
+  const missing = [resources.error, reservations.error].find((error) => error && ['42P01','PGRST205'].includes(error.code))
+  if (missing) { state.reservationSchemaReady = false; state.bookableResources = []; state.reservations = []; return }
+  if (resources.error) throw resources.error
+  if (reservations.error) throw reservations.error
+  state.reservationSchemaReady = true
+  state.bookableResources = resources.data || []
+  state.reservations = reservations.data || []
+}
+
 function renderWorkspace() {
   const org = state.orgs.find((item) => item.id === state.orgId)
   const canCreate = ['owner', 'admin', 'member'].includes(state.role)
@@ -164,7 +179,7 @@ function renderWorkspace() {
   const taskRows = state.tasks.length ? state.tasks.map(taskCard).join('') : '<div class="tasks-empty">Nenhum acompanhamento em aberto. Use “Adicionar acompanhamento” em uma oportunidade para criar o primeiro.</div>'
   const closedRows = closedOpportunities.length ? closedOpportunities.slice(0, 10).map(closedOpportunityRow).join('') : '<div class="tasks-empty">Ainda não há oportunidades encerradas.</div>'
   app.innerHTML = `
-    <div class="app-shell"><aside class="sidebar"><div class="side-brand"><div class="brand-mark">oe</div><div><b>O Escritório</b><span>GESTÃO CONECTADA</span></div></div><div class="side-label">ESPAÇO DE TRABALHO</div><label class="org-select-label"><select id="org-select">${organizations}</select></label><nav class="side-nav"><a class="nav-item active" href="#"><span>▦</span>Visão geral</a><a class="nav-item" href="#pipeline"><span>◉</span>Oportunidades</a><a class="nav-item" href="#contacts"><span>♙</span>Contatos</a><a class="nav-item" href="#partners"><span>◇</span>Rede de parceiros</a></nav><div class="sidebar-bottom"><div class="avatar">${esc((state.session.user.email || 'U')[0].toUpperCase())}</div><div class="user-meta"><b>${esc(state.session.user.email)}</b><span>${esc(state.role)}</span></div><button id="logout" class="icon-button" aria-label="Sair">↗</button></div></aside>
+    <div class="app-shell"><aside class="sidebar"><div class="side-brand"><div class="brand-mark">oe</div><div><b>O Escritório</b><span>GESTÃO CONECTADA</span></div></div><div class="side-label">ESPAÇO DE TRABALHO</div><label class="org-select-label"><select id="org-select">${organizations}</select></label><nav class="side-nav"><a class="nav-item active" href="#"><span>▦</span>Visão geral</a><a class="nav-item" href="#pipeline"><span>◉</span>Oportunidades</a><a class="nav-item" href="#contacts"><span>♙</span>Contatos</a><a class="nav-item" href="#partners"><span>◇</span>Rede de parceiros</a><a class="nav-item" href="#reservations"><span>▣</span>Espaços e reservas</a></nav><div class="sidebar-bottom"><div class="avatar">${esc((state.session.user.email || 'U')[0].toUpperCase())}</div><div class="user-meta"><b>${esc(state.session.user.email)}</b><span>${esc(state.role)}</span></div><button id="logout" class="icon-button" aria-label="Sair">↗</button></div></aside>
     <main class="main-content"><header class="topbar"><span>Início <b>/</b> Visão geral</span><span class="location">◉ &nbsp; GARANHUNS, PE</span></header><div class="page-content"><div class="page-heading"><div><p class="eyebrow">PAINEL DE OPERAÇÃO</p><h1>Bom trabalho, ${esc((state.session.user.email || '').split('@')[0])}.</h1><p class="muted">Acompanhe o movimento de ${esc(org?.display_name || 'sua empresa')}.</p></div><button class="button primary" id="new-opportunity" ${canCreate ? '' : 'disabled'}>＋ &nbsp;Nova oportunidade</button></div>
       <div id="notice" class="notice" hidden></div><section class="metric-grid"><article class="metric-card"><span>Oportunidades abertas</span><strong>${openOpportunities.length}</strong><small>Em andamento no funil</small></article><article class="metric-card"><span>Valor potencial aberto</span><strong>${money(total)}</strong><small>Estimativa das negociações em andamento</small></article><article class="metric-card"><span>Negócios ganhos</span><strong>${wonOpportunities.length}</strong><small>${money(wonTotal)} em valor estimado</small></article><article class="metric-card accent"><span>Acompanhamentos abertos</span><strong>${state.tasks.length}</strong><small>Tarefas pendentes</small></article></section>
       <section class="pipeline-panel" id="pipeline"><div class="panel-heading"><div><h2>Funil de oportunidades</h2><p>Arraste os cartões ou escolha a etapa no próprio cartão</p></div><button class="button outline" id="refresh">Atualizar ↻</button></div><div class="pipeline-board">${grouped}</div></section>
@@ -172,13 +187,16 @@ function renderWorkspace() {
       <section class="tasks-panel results-panel"><div class="panel-heading"><div><h2>Resultados encerrados</h2><p>Oportunidades ganhas ou perdidas recentemente</p></div></div><div class="results-list">${closedRows}</div></section>
       <section class="contacts-panel" id="contacts"><div class="panel-heading"><div><h2>Agenda de contatos</h2><p>Contatos e empresas deste espaço de trabalho</p></div><button class="button primary" id="new-contact" ${canCreate ? '' : 'disabled'}>＋ Novo contato</button></div><div class="contacts-toolbar"><input id="contact-search" type="search" placeholder="Buscar por nome, empresa ou e-mail" aria-label="Buscar contatos"><span>${state.contacts.length} contatos</span></div><div class="contacts-list" id="contacts-list">${contactsContent(state.contacts, canCreate)}</div></section>
       <section class="partners-panel" id="partners"><div class="panel-heading"><div><h2>Rede de parceiros</h2><p>Encontre serviços dentro do ecossistema e apresente sua própria organização</p></div><button class="button primary" id="manage-partner-profile" ${['owner','admin'].includes(state.role) ? '' : 'disabled'}>${state.ownPartnerProfile ? 'Editar meu perfil' : 'Criar meu perfil'}</button></div><div class="own-profile-note">${state.ownPartnerProfile ? `<b>${esc(state.ownPartnerProfile.public_name || org?.display_name)}</b><span>${state.ownPartnerProfile.status === 'published' ? 'Perfil publicado no catálogo' : 'Perfil em rascunho, ainda não aparece para parceiros'}</span>` : '<span>Publique um perfil para que outras organizações encontrem seus serviços.</span>'}</div><div class="partner-grid">${state.partners.length ? state.partners.map((partner) => partnerCard(partner, canCreate)).join('') : '<div class="tasks-empty">Ainda não há perfis publicados de outras organizações. Convide parceiros para apresentarem seus serviços aqui.</div>'}</div><div class="panel-heading request-heading"><div><h2>Pedidos de serviço</h2><p>Pedidos enviados e recebidos por esta organização</p></div></div><div class="request-list">${partnerRequestsContent(state.partnerRequests)}</div></section>
+      <section class="reservations-panel" id="reservations"><div class="panel-heading"><div><h2>Espaços e reservas</h2><p>Salas de reunião, mesas privativas e estúdio de podcast</p></div><button class="button primary" id="new-resource" ${['owner','admin'].includes(state.role) ? '' : 'disabled'}>Cadastrar espaço</button></div>${state.reservationSchemaReady ? `<div class="reservation-columns"><div><h3>Espaços disponíveis</h3><div class="resource-grid">${state.bookableResources.filter((resource) => resource.active).length ? state.bookableResources.filter((resource) => resource.active).map(resourceCard).join('') : '<div class="tasks-empty">Nenhum espaço cadastrado ainda. Cadastre as salas, mesas ou o estúdio disponíveis.</div>'}</div></div><div><h3>Reservas e solicitações</h3><div class="reservation-list">${state.reservations.length ? state.reservations.map(reservationCard).join('') : '<div class="tasks-empty">Nenhuma reserva neste espaço de trabalho.</div>'}</div></div></div>` : '<div class="reservation-setup"><b>Preparando agenda de reservas</b><p>A estrutura segura de reservas está no repositório. Aplique a nova migração SQL no projeto Supabase para ativar este módulo.</p></div>'}</section>
       <p class="privacy-note">Os dados são isolados por organização. Um pedido só é enviado após você autorizar o compartilhamento do texto com o parceiro escolhido.</p></div></main></div>
     <dialog id="opportunity-dialog"><form id="opportunity-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CRM · NOVO REGISTRO</p><h2>Nova oportunidade</h2></div><button type="button" class="icon-button" id="close-dialog" aria-label="Fechar">×</button></div><div id="dialog-notice" class="notice" hidden></div><label>Nome do contato<input name="contact_name" required maxlength="160" placeholder="Nome da pessoa ou empresa"></label><label>Empresa (opcional)<input name="company_name" maxlength="160" placeholder="Razão ou nome comercial"></label><label>O que essa pessoa precisa?<input name="title" required maxlength="180" placeholder="Ex.: Consultoria para abertura de empresa"></label><div class="form-row"><label>Etapa<select name="stage">${stages.map(([key, label]) => `<option value="${key}">${label}</option>`).join('')}</select></label><label>Valor estimado (R$)<input name="expected_value" type="number" min="0" step="0.01" value="0"></label></div><div class="form-row"><label>Origem<input name="source" placeholder="Indicação, evento…"></label><label>Próximo contato<input name="next_action_at" type="date"></label></div><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-dialog">Cancelar</button><button class="button primary" type="submit">Salvar oportunidade</button></div></form></dialog>
     <dialog id="task-dialog"><form id="task-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CRM · ACOMPANHAMENTO</p><h2>Nova tarefa</h2><p id="task-opportunity-label" class="muted"></p></div><button type="button" class="icon-button" id="close-task-dialog" aria-label="Fechar">×</button></div><div id="task-notice" class="notice" hidden></div><input name="opportunity_id" type="hidden"><label>O que precisa ser feito?<input name="title" required maxlength="180" placeholder="Ex.: Ligar para apresentar a proposta"></label><label>Observações (opcional)<textarea name="description" rows="3" maxlength="2000" placeholder="Detalhes para orientar o acompanhamento"></textarea></label><label>Prazo<input name="due_at" type="date"></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-task-dialog">Cancelar</button><button class="button primary" type="submit">Salvar acompanhamento</button></div></form></dialog>
     <dialog id="outcome-dialog"><form id="outcome-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CRM · ENCERRAMENTO</p><h2>Registrar resultado</h2><p id="outcome-opportunity-label" class="muted"></p></div><button type="button" class="icon-button" id="close-outcome-dialog" aria-label="Fechar">×</button></div><div id="outcome-notice" class="notice" hidden></div><input name="opportunity_id" type="hidden"><label>Resultado<select name="status" id="outcome-status"><option value="won">Ganha</option><option value="lost">Perdida</option></select></label><label id="loss-reason-field">Motivo da perda (opcional)<textarea name="loss_reason" rows="3" maxlength="1000" placeholder="Ex.: Prazo, preço ou escolha por outro fornecedor"></textarea></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-outcome-dialog">Cancelar</button><button class="button primary" type="submit">Salvar resultado</button></div></form></dialog>
     <dialog id="contact-dialog"><form id="contact-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CRM · CONTATOS</p><h2 id="contact-dialog-title">Novo contato</h2></div><button type="button" class="icon-button" id="close-contact-dialog" aria-label="Fechar">×</button></div><div id="contact-notice" class="notice" hidden></div><label>Nome<input name="display_name" required minlength="1" maxlength="160" placeholder="Nome da pessoa ou empresa"></label><label>Empresa (opcional)<input name="company_name" maxlength="160" placeholder="Nome comercial"></label><div class="form-row"><label>E-mail<input name="email" type="email" maxlength="254" placeholder="contato@empresa.com"></label><label>Telefone<input name="phone" type="tel" maxlength="40" placeholder="(87) 99999-9999"></label></div><div class="form-row"><label>Origem<input name="source" maxlength="160" placeholder="Indicação, evento…"></label><label class="consent-field"><input name="consent" type="checkbox">Tenho autorização para registrar e usar este e-mail ou telefone.</label></div><label>Observações (opcional)<textarea name="notes" rows="3" maxlength="2000" placeholder="Informações comerciais necessárias"></textarea></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-contact-dialog">Cancelar</button><button class="button primary" type="submit">Salvar contato</button></div></form></dialog>
     <dialog id="partner-profile-dialog"><form id="partner-profile-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">REDE · PERFIL PÚBLICO</p><h2>Apresente seus serviços</h2><p class="muted">As informações publicadas ficam visíveis para organizações parceiras.</p></div><button type="button" class="icon-button" id="close-partner-profile" aria-label="Fechar">×</button></div><div id="partner-profile-notice" class="notice" hidden></div><label>Nome público<input name="public_name" required maxlength="160" placeholder="Ex.: Faze Consultoria"></label><label>Resumo dos serviços<textarea name="summary" rows="4" maxlength="1000" placeholder="Conte como sua organização pode ajudar outras empresas"></textarea></label><label>Especialidades, separadas por vírgula<input name="categories" maxlength="500" placeholder="Contabilidade, abertura de empresas"></label><label>Cidades atendidas, separadas por vírgula<input name="service_regions" maxlength="500" placeholder="Garanhuns, Recife"></label><label>Contato público (opcional)<input name="public_contact" maxlength="200" placeholder="E-mail, telefone ou site que pode ser compartilhado"></label><label>Visibilidade<select name="status"><option value="draft">Manter como rascunho</option><option value="published">Publicar no catálogo</option><option value="paused">Pausar publicação</option></select></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-partner-profile">Cancelar</button><button class="button primary" type="submit">Salvar perfil</button></div></form></dialog>
-    <dialog id="partner-request-dialog"><form id="partner-request-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">REDE · NOVO PEDIDO</p><h2 id="partner-request-title">Solicitar serviço</h2></div><button type="button" class="icon-button" id="close-partner-request" aria-label="Fechar">×</button></div><div id="partner-request-notice" class="notice" hidden></div><input name="partner_organization_id" type="hidden"><label>O que sua organização precisa?<textarea name="need_summary" rows="5" required minlength="5" maxlength="1000" placeholder="Descreva o serviço ou a necessidade. Não inclua dados pessoais ou sigilosos."></textarea></label><label class="consent-field"><input name="approved_share" type="checkbox" required>Autorizo compartilhar este texto com o parceiro selecionado para tratar do pedido.</label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-partner-request">Cancelar</button><button class="button primary" type="submit">Enviar pedido</button></div></form></dialog>`
+    <dialog id="partner-request-dialog"><form id="partner-request-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">REDE · NOVO PEDIDO</p><h2 id="partner-request-title">Solicitar serviço</h2></div><button type="button" class="icon-button" id="close-partner-request" aria-label="Fechar">×</button></div><div id="partner-request-notice" class="notice" hidden></div><input name="partner_organization_id" type="hidden"><label>O que sua organização precisa?<textarea name="need_summary" rows="5" required minlength="5" maxlength="1000" placeholder="Descreva o serviço ou a necessidade. Não inclua dados pessoais ou sigilosos."></textarea></label><label class="consent-field"><input name="approved_share" type="checkbox" required>Autorizo compartilhar este texto com o parceiro selecionado para tratar do pedido.</label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-partner-request">Cancelar</button><button class="button primary" type="submit">Enviar pedido</button></div></form></dialog>
+    <dialog id="resource-dialog"><form id="resource-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">ESPAÇO FÍSICO · CADASTRO</p><h2>Disponibilizar espaço</h2></div><button type="button" class="icon-button" id="close-resource" aria-label="Fechar">×</button></div><div id="resource-notice" class="notice" hidden></div><label>Nome do espaço<input name="name" required minlength="2" maxlength="160" placeholder="Ex.: Sala Ipê"></label><div class="form-row"><label>Tipo<select name="space_type"><option value="meeting_room">Sala de reunião</option><option value="private_desk">Mesa privativa</option><option value="podcast_studio">Estúdio de podcast</option></select></label><label>Capacidade (pessoas)<input name="capacity" type="number" min="1" max="100" value="4" required></label></div><label>Descrição<textarea name="description" rows="3" maxlength="1000" placeholder="Equipamentos, estrutura e orientações"></textarea></label><div class="form-row"><label>Valor por hora (R$)<input name="hourly_rate" type="number" min="0" step="0.01" value="0" required></label><label>Disponível das<input name="opening_time" type="time" value="08:00" required></label></div><label>Até<input name="closing_time" type="time" value="18:00" required></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-resource">Cancelar</button><button class="button primary" type="submit">Salvar espaço</button></div></form></dialog>
+    <dialog id="reservation-dialog"><form id="reservation-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">AGENDA · SOLICITAÇÃO</p><h2 id="reservation-title">Reservar espaço</h2></div><button type="button" class="icon-button" id="close-reservation" aria-label="Fechar">×</button></div><div id="reservation-notice" class="notice" hidden></div><input name="resource_id" type="hidden"><label>Data e hora inicial<input name="starts_at" type="datetime-local" required></label><label>Data e hora final<input name="ends_at" type="datetime-local" required></label><label>Finalidade<textarea name="purpose" rows="3" required minlength="3" maxlength="500" placeholder="Ex.: reunião com cliente ou gravação de episódio"></textarea></label><p class="tiny muted">A reserva fica pendente até a confirmação da equipe do espaço. O sistema impede sobreposição de horários.</p><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-reservation">Cancelar</button><button class="button primary" type="submit">Solicitar reserva</button></div></form></dialog>`
   document.querySelector('#org-select').addEventListener('change', async (event) => { state.orgId = event.target.value; state.role = state.orgs.find((item) => item.id === state.orgId)?.role || ''; await refreshWorkspace() })
   document.querySelector('#logout').addEventListener('click', () => supabase.auth.signOut())
   document.querySelector('#new-opportunity').addEventListener('click', () => document.querySelector('#opportunity-dialog').showModal())
@@ -207,6 +225,16 @@ function renderWorkspace() {
   document.querySelector('#close-partner-request').addEventListener('click', closePartnerRequestDialog)
   document.querySelector('#cancel-partner-request').addEventListener('click', closePartnerRequestDialog)
   document.querySelector('#partner-request-form').addEventListener('submit', savePartnerRequest)
+  document.querySelector('#new-resource').addEventListener('click', openResourceDialog)
+  document.querySelector('#close-resource').addEventListener('click', closeResourceDialog)
+  document.querySelector('#cancel-resource').addEventListener('click', closeResourceDialog)
+  document.querySelector('#resource-form').addEventListener('submit', saveResource)
+  document.querySelectorAll('.book-resource').forEach((button) => button.addEventListener('click', () => openReservationDialog(button.dataset.id)))
+  document.querySelector('#close-reservation').addEventListener('click', closeReservationDialog)
+  document.querySelector('#cancel-reservation').addEventListener('click', closeReservationDialog)
+  document.querySelector('#reservation-form').addEventListener('submit', saveReservation)
+  document.querySelectorAll('.reservation-status').forEach((select) => select.addEventListener('change', () => updateReservationStatus(select.dataset.id, select.value)))
+  document.querySelectorAll('.reservation-cancel').forEach((button) => button.addEventListener('click', () => cancelReservation(button.dataset.id)))
   document.querySelectorAll('.stage-select').forEach((select) => select.addEventListener('change', (event) => changeOpportunityStage(event.currentTarget.dataset.id, event.currentTarget.value)))
   document.querySelectorAll('.add-task').forEach((button) => button.addEventListener('click', () => openTaskDialog(button.dataset.id)))
   document.querySelectorAll('.complete-task').forEach((button) => button.addEventListener('click', () => completeTask(button.dataset.id)))
@@ -227,6 +255,21 @@ function partnerCard(partner, canRequest) {
   const organization = partner.organizations || {}
   const segmentName = segments.find(([key]) => key === organization.segment)?.[1] || 'Outro segmento'
   return `<article class="partner-card"><div class="partner-card-top"><div class="partner-avatar">${esc((partner.public_name || organization.display_name || '?')[0].toUpperCase())}</div><span>${esc(segmentName)}</span></div><h3>${esc(partner.public_name || organization.display_name || 'Parceiro')}</h3><p>${esc(partner.summary || 'Serviços disponíveis para organizações do ecossistema.')}</p>${partner.categories?.length ? `<div class="partner-tags">${partner.categories.map((item) => `<span>${esc(item)}</span>`).join('')}</div>` : ''}${partner.service_regions?.length ? `<small>Atende: ${esc(partner.service_regions.join(', '))}</small>` : ''}${partner.public_contact ? `<small>Contato: ${esc(partner.public_contact)}</small>` : ''}<button class="button outline request-partner" data-id="${partner.organization_id}" ${canRequest ? '' : 'disabled'}>Solicitar serviço</button></article>`
+}
+function resourceCard(resource) {
+  const types = { meeting_room: 'Sala de reunião', private_desk: 'Mesa privativa', podcast_studio: 'Estúdio de podcast' }
+  return `<article class="resource-card"><div class="resource-type">${types[resource.space_type] || 'Espaço'} · ${Number(resource.capacity)} pessoa(s)</div><h4>${esc(resource.name)}</h4><p>${esc(resource.description || 'Espaço para uso profissional.')}</p><small>${esc(resource.organization_label)} · ${esc(String(resource.opening_time).slice(0,5))}–${esc(String(resource.closing_time).slice(0,5))}</small><b>${Number(resource.hourly_rate) ? `${money(resource.hourly_rate)} / hora` : 'Consultar condições do plano'}</b><button class="button outline book-resource" data-id="${resource.id}" ${resource.organization_id === state.orgId || !['owner','admin','member'].includes(state.role) ? 'disabled' : ''}>Solicitar reserva</button></article>`
+}
+function reservationCard(reservation) {
+  const resource = reservation.bookable_resources || {}
+  const host = resource.organization_id === state.orgId
+  const canManage = host && ['owner','admin'].includes(state.role)
+  const canCancel = !host && ['owner','admin','member'].includes(state.role) && ['requested','confirmed'].includes(reservation.status)
+  const states = { requested: 'Pendente', confirmed: 'Confirmada', declined: 'Recusada', cancelled: 'Cancelada', completed: 'Concluída' }
+  const controls = canManage && ['requested','confirmed'].includes(reservation.status)
+    ? `<select class="reservation-status" data-id="${reservation.id}" aria-label="Atualizar status"><option value="${reservation.status}">${states[reservation.status]}</option><option value="confirmed">Confirmar</option><option value="declined">Recusar</option><option value="completed">Concluir</option></select>`
+    : canCancel ? `<button class="button quiet reservation-cancel" data-id="${reservation.id}">Cancelar pedido</button>` : `<span class="result-badge ${reservation.status === 'confirmed' ? 'won' : ''}">${states[reservation.status] || reservation.status}</span>`
+  return `<article class="reservation-row"><div class="reservation-copy"><b>${esc(resource.name || 'Espaço')} · ${host ? 'pedido recebido' : esc(resource.organization_label || 'pedido enviado')}</b><span>${date(reservation.starts_at)} ${new Intl.DateTimeFormat('pt-BR',{hour:'2-digit',minute:'2-digit'}).format(new Date(reservation.starts_at))}–${new Intl.DateTimeFormat('pt-BR',{hour:'2-digit',minute:'2-digit'}).format(new Date(reservation.ends_at))}</span><p>${esc(reservation.purpose)}</p></div>${controls}</article>`
 }
 function partnerRequestsContent(requests) {
   if (!requests.length) return '<div class="tasks-empty">Nenhum pedido enviado ou recebido até agora.</div>'
@@ -281,6 +324,51 @@ async function savePartnerRequest(event) {
   closePartnerRequestDialog(); await refreshWorkspace()
 }
 function setPartnerRequestMessage(text) { const box = document.querySelector('#partner-request-notice'); box.textContent = text; box.dataset.type = 'error'; box.hidden = false }
+function openResourceDialog() { document.querySelector('#resource-form').reset(); document.querySelector('#resource-notice').hidden = true; document.querySelector('#resource-dialog').showModal() }
+function closeResourceDialog() { document.querySelector('#resource-dialog')?.close() }
+async function saveResource(event) {
+  event.preventDefault()
+  const form = new FormData(event.currentTarget)
+  const opening = String(form.get('opening_time')), closing = String(form.get('closing_time'))
+  if (opening >= closing) return setResourceMessage('O horário final precisa ser posterior ao horário inicial.')
+  const { error } = await supabase.from('bookable_resources').insert({ organization_id: state.orgId, organization_label: state.orgs.find((item) => item.id === state.orgId)?.display_name || 'O Escritório', name: String(form.get('name')).trim(), space_type: form.get('space_type'), description: String(form.get('description') || '').trim() || null, capacity: Number(form.get('capacity')), hourly_rate: Number(form.get('hourly_rate')), opening_time: opening, closing_time: closing })
+  if (error) return setResourceMessage(dbError(error))
+  closeResourceDialog(); await refreshWorkspace()
+}
+function setResourceMessage(text) { const box = document.querySelector('#resource-notice'); box.textContent = text; box.dataset.type = 'error'; box.hidden = false }
+function openReservationDialog(resourceId) {
+  const resource = state.bookableResources.find((item) => item.id === resourceId)
+  if (!resource) return
+  const form = document.querySelector('#reservation-form'); form.reset(); form.elements.resource_id.value = resourceId
+  document.querySelector('#reservation-title').textContent = `Reservar ${resource.name}`
+  document.querySelector('#reservation-notice').hidden = true; document.querySelector('#reservation-dialog').showModal()
+}
+function closeReservationDialog() { document.querySelector('#reservation-dialog')?.close() }
+async function saveReservation(event) {
+  event.preventDefault()
+  const form = new FormData(event.currentTarget)
+  const startsAt = new Date(form.get('starts_at')), endsAt = new Date(form.get('ends_at'))
+  const resource = state.bookableResources.find((item) => item.id === form.get('resource_id'))
+  if (!resource || Number.isNaN(startsAt.valueOf()) || Number.isNaN(endsAt.valueOf()) || startsAt <= new Date() || endsAt <= startsAt) return setReservationMessage('Informe um período válido no futuro.')
+  if ((endsAt - startsAt) / 3600000 > 8) return setReservationMessage('Cada reserva pode ter no máximo 8 horas.')
+  const startClock = `${String(startsAt.getHours()).padStart(2,'0')}:${String(startsAt.getMinutes()).padStart(2,'0')}`
+  const endClock = `${String(endsAt.getHours()).padStart(2,'0')}:${String(endsAt.getMinutes()).padStart(2,'0')}`
+  if (startsAt.toDateString() !== endsAt.toDateString() || startClock < String(resource.opening_time).slice(0,5) || endClock > String(resource.closing_time).slice(0,5)) return setReservationMessage(`Escolha um horário dentro do funcionamento: ${String(resource.opening_time).slice(0,5)} às ${String(resource.closing_time).slice(0,5)} no mesmo dia.`)
+  const { error } = await supabase.from('space_reservations').insert({ resource_id: resource.id, requesting_organization_id: state.orgId, starts_at: startsAt.toISOString(), ends_at: endsAt.toISOString(), purpose: String(form.get('purpose') || '').trim() })
+  if (error) return setReservationMessage(error.code === '23P01' ? 'Esse horário acabou de ser reservado. Escolha outro horário.' : dbError(error))
+  closeReservationDialog(); await refreshWorkspace()
+}
+function setReservationMessage(text) { const box = document.querySelector('#reservation-notice'); box.textContent = text; box.dataset.type = 'error'; box.hidden = false }
+async function updateReservationStatus(id, status) {
+  const { error } = await supabase.from('space_reservations').update({ status }).eq('id', id)
+  if (error) { message(dbError(error)); return refreshWorkspace() }
+  await refreshWorkspace()
+}
+async function cancelReservation(id) {
+  const { error } = await supabase.from('space_reservations').update({ status: 'cancelled' }).eq('id', id)
+  if (error) return message(dbError(error))
+  await refreshWorkspace()
+}
 
 function opportunityCard(item) {
   const contact = item.contacts?.company_name || item.contacts?.display_name || 'Contato'
@@ -466,14 +554,14 @@ function dbError(error) {
   return error.message || 'Não foi possível concluir a operação.'
 }
 async function refreshWorkspace() {
-  try { await loadOrganizations(); await loadOpportunities(); await loadTasks(); await loadContacts(); await loadPartnerNetwork(); renderWorkspace() }
+  try { await loadOrganizations(); await loadOpportunities(); await loadTasks(); await loadContacts(); await loadPartnerNetwork(); await loadReservations(); renderWorkspace() }
   catch (error) { app.querySelector('#notice')?.removeAttribute('hidden'); message(dbError(error)) }
 }
 async function loadWorkspace() {
   try {
     await loadOrganizations()
     if (!state.orgs.length) return renderEmptyOrg()
-    await loadOpportunities(); await loadTasks(); await loadContacts(); await loadPartnerNetwork(); renderWorkspace()
+    await loadOpportunities(); await loadTasks(); await loadContacts(); await loadPartnerNetwork(); await loadReservations(); renderWorkspace()
   } catch (error) {
     renderAuth(); message(dbError(error))
   }
