@@ -179,7 +179,7 @@ async function signup() {
   const form = new FormData(document.querySelector('#auth-form'))
   const email = form.get('email'); const password = form.get('password')
   if (!email || !password || password.length < 8) return message('Informe um e-mail e uma senha com pelo menos 8 caracteres.')
-  const { data, error } = await supabase.auth.signUp({ email, password })
+  const { data, error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: location.origin } })
   if (error) return message(error.message)
   if (!data.session) message('Conta criada. Confirme o e-mail enviado pelo Supabase e depois entre.', 'success')
 }
