@@ -34,7 +34,7 @@ create table public.organization_invites (
   invited_email text not null check (invited_email=lower(trim(invited_email)) and position('@' in invited_email)>1),
   invited_role public.organization_role not null check (invited_role in ('admin','member','viewer')),
   invited_by uuid not null references auth.users(id),
-  expires_at timestamptz not null default (now()+interval '7 days'),
+  expires_at timestamptz not null default (now() + make_interval(days => 7)),
   accepted_at timestamptz,
   accepted_user_id uuid references auth.users(id),
   created_at timestamptz not null default now(),
@@ -410,4 +410,5 @@ grant execute on function public.accept_organization_invite(uuid) to authenticat
 grant execute on function public.remove_organization_member(uuid,uuid) to authenticated;
 
 commit;
+
 
