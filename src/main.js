@@ -22,7 +22,62 @@ const stagesBySegment = {
   retail: [['lead_received','Novo cliente'],['contacted','Em contato'],['proposal_sent','Orçamento enviado'],['negotiation','Aguardando decisão'],['qualified','Venda confirmada'],['after_sales','Entrega e pós-venda']],
   solar: [['lead_received','Novo contato'],['contacted','Qualificação técnica'],['qualified','Visita técnica'],['proposal_sent','Projeto e proposta'],['negotiation','Financiamento e negociação'],['installation_scheduled','Instalação programada'],['after_sales','Pós-venda']],
 }
-let state = { session: null, orgs: [], orgId: '', opportunities: [], tasks: [], contacts: [], receivables: [], payables: [], receivablesSchemaReady: true, payablesSchemaReady: true, members: [], invitationCode: '', services: [], publicServices: [], editingServiceId: '', partners: [], ownPartnerProfile: null, partnerRequests: [], bookableResources: [], reservations: [], reservationSchemaReady: true, role: '', busy: false, editingContactId: '' }
+let state = { session: null, orgs: [], orgId: '', opportunities: [], tasks: [], contacts: [], receivables: [], payables: [], receivablesSchemaReady: true, payablesSchemaReady: true, members: [], invitationCode: '', services: [], publicServices: [], editingServiceId: '', partners: [], ownPartnerProfile: null, partnerRequests: [], bookableResources: [], reservations: [], reservationSchemaReady: true, role: '', busy: false, editingContactId: '', activeView: 'overview' }
+
+const workspaceViews = {
+  overview: { hash: '#overview', label: 'Visão geral', eyebrow: 'PAINEL DE OPERAÇÃO' },
+  opportunities: { hash: '#pipeline', label: 'Oportunidades', eyebrow: 'CRM · VENDAS' },
+  contacts: { hash: '#contacts', label: 'Contatos', eyebrow: 'CRM · RELACIONAMENTO' },
+  finance: { hash: '#finance', label: 'Financeiro', eyebrow: 'GESTÃO FINANCEIRA' },
+  team: { hash: '#team', label: 'Equipe', eyebrow: 'ESPAÇO DE TRABALHO' },
+  partners: { hash: '#partners', label: 'Rede de parceiros', eyebrow: 'ECOSSISTEMA' },
+  reservations: { hash: '#reservations', label: 'Espaços e reservas', eyebrow: 'AGENDA DE ESPAÇOS' },
+}
+
+function workspaceViewFromHash() {
+  return Object.entries(workspaceViews).find(([, view]) => view.hash === location.hash)?.[0] || 'overview'
+}
+
+function applyWorkspaceView(view = 'overview', { pushHistory = false, scrollToTop = true } = {}) {
+  const layout = app.querySelector('.app-shell')
+  if (!layout) return
+  if (!workspaceViews[view]) view = 'overview'
+  const config = workspaceViews[view]
+  state.activeView = view
+  if (pushHistory && location.hash !== config.hash) history.pushState(null, '', config.hash)
+
+  layout.querySelectorAll('[data-module-view]').forEach((section) => { section.hidden = section.dataset.moduleView !== view })
+  layout.querySelectorAll('.nav-item[data-view]').forEach((link) => {
+    const active = link.dataset.view === view
+    link.classList.toggle('active', active)
+    if (active) link.setAttribute('aria-current', 'page')
+    else link.removeAttribute('aria-current')
+  })
+
+  const org = state.orgs.find((item) => item.id === state.orgId)
+  const user = (state.session?.user?.email || '').split('@')[0]
+  const heading = view === 'overview' ? `Bom trabalho, ${user}.` : config.label
+  const descriptions = {
+    overview: `Acompanhe o movimento de ${org?.display_name || 'sua empresa'}.`,
+    opportunities: `Organize o funil comercial de ${org?.display_name || 'sua empresa'}.`,
+    contacts: 'Consulte e atualize os relacionamentos da organização.',
+    finance: 'Acompanhe compromissos e registros financeiros da organização.',
+    team: 'Gerencie os acessos e convites deste espaço de trabalho.',
+    partners: 'Encontre serviços e acompanhe solicitações entre parceiros.',
+    reservations: 'Consulte espaços disponíveis e pedidos de reserva.',
+  }
+  layout.querySelector('[data-page-title]').textContent = config.label
+  layout.querySelector('[data-page-eyebrow]').textContent = config.eyebrow
+  layout.querySelector('[data-page-heading]').textContent = heading
+  layout.querySelector('[data-page-description]').textContent = descriptions[view]
+  const createOpportunity = layout.querySelector('#new-opportunity')
+  createOpportunity.hidden = !['overview', 'opportunities'].includes(view)
+  createOpportunity.setAttribute('aria-label', 'Nova oportunidade')
+  if (scrollToTop) window.scrollTo(0, 0)
+}
+
+window.addEventListener('hashchange', () => applyWorkspaceView(workspaceViewFromHash(), { scrollToTop: true }))
+window.addEventListener('popstate', () => applyWorkspaceView(workspaceViewFromHash(), { scrollToTop: true }))
 
 function esc(value = '') {
   return String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
@@ -260,8 +315,8 @@ function renderWorkspace() {
   const overduePayables = openPayables.filter((item) => item.due_date < localToday)
   const paidThisMonth = state.receivables.filter((item) => item.status === 'paid' && item.paid_at && new Date(item.paid_at).getMonth() === today.getMonth() && new Date(item.paid_at).getFullYear() === today.getFullYear())
   app.innerHTML = `
-    <div class="app-shell"><aside class="sidebar"><div class="side-brand"><div class="brand-mark">oe</div><div><b>O Escritório</b><span>GESTÃO CONECTADA</span></div></div><div class="side-label">ESPAÇO DE TRABALHO</div><label class="org-select-label"><select id="org-select">${organizations}</select></label><nav class="side-nav"><a class="nav-item active" href="#"><span>▦</span>Visão geral</a><a class="nav-item" href="#pipeline"><span>◉</span>Oportunidades</a><a class="nav-item" href="#contacts"><span>♙</span>Contatos</a><a class="nav-item" href="#finance"><span>R$</span>Financeiro</a><a class="nav-item" href="#team"><span>♧</span>Equipe</a><a class="nav-item" href="#partners"><span>◇</span>Rede de parceiros</a><a class="nav-item" href="#reservations"><span>▣</span>Espaços e reservas</a></nav><div class="sidebar-bottom"><div class="avatar">${esc((state.session.user.email || 'U')[0].toUpperCase())}</div><div class="user-meta"><b>${esc(state.session.user.email)}</b><span>${esc(state.role)}</span></div><button id="logout" class="icon-button" aria-label="Sair">↗</button></div></aside>
-    <main class="main-content"><header class="topbar"><span>Início <b>/</b> Visão geral</span><span class="location">◉ &nbsp; GARANHUNS, PE</span></header><div class="page-content"><div class="page-heading"><div><p class="eyebrow">PAINEL DE OPERAÇÃO</p><h1>Bom trabalho, ${esc((state.session.user.email || '').split('@')[0])}.</h1><p class="muted">Acompanhe o movimento de ${esc(org?.display_name || 'sua empresa')}.</p></div><button class="button primary" id="new-opportunity" ${canCreate ? '' : 'disabled'}>＋ &nbsp;Nova oportunidade</button></div>
+    <div class="app-shell"><aside class="sidebar"><div class="side-brand"><div class="brand-mark">oe</div><div><b>O Escritório</b><span>GESTÃO CONECTADA</span></div></div><div class="side-label">ESPAÇO DE TRABALHO</div><label class="org-select-label"><select id="org-select">${organizations}</select></label><nav class="side-nav"><a class="nav-item" data-view="overview" href="#overview"><span>▦</span>Visão geral</a><a class="nav-item" data-view="opportunities" href="#pipeline"><span>◉</span>Oportunidades</a><a class="nav-item" data-view="contacts" href="#contacts"><span>♙</span>Contatos</a><a class="nav-item" data-view="finance" href="#finance"><span>R$</span>Financeiro</a><a class="nav-item" data-view="team" href="#team"><span>♧</span>Equipe</a><a class="nav-item" data-view="partners" href="#partners"><span>◇</span>Rede de parceiros</a><a class="nav-item" data-view="reservations" href="#reservations"><span>▣</span>Espaços e reservas</a></nav><div class="sidebar-bottom"><div class="avatar">${esc((state.session.user.email || 'U')[0].toUpperCase())}</div><div class="user-meta"><b>${esc(state.session.user.email)}</b><span>${esc(state.role)}</span></div><button id="logout" class="icon-button" aria-label="Sair">↗</button></div></aside>
+    <main class="main-content"><header class="topbar"><span>Início <b>/</b> <span data-page-title>Visão geral</span></span><span class="location">◉ &nbsp; GARANHUNS, PE</span></header><div class="page-content"><div class="page-heading"><div><p class="eyebrow" data-page-eyebrow>PAINEL DE OPERAÇÃO</p><h1 data-page-heading>Bom trabalho, ${esc((state.session.user.email || '').split('@')[0])}.</h1><p class="muted" data-page-description>Acompanhe o movimento de ${esc(org?.display_name || 'sua empresa')}.</p></div><button class="button primary" id="new-opportunity" ${canCreate ? '' : 'disabled'}>＋ &nbsp;Nova oportunidade</button></div>
       <div id="notice" class="notice" hidden></div><section class="metric-grid"><article class="metric-card"><span>Oportunidades abertas</span><strong>${openOpportunities.length}</strong><small>Em andamento no funil</small></article><article class="metric-card"><span>Valor potencial aberto</span><strong>${money(total)}</strong><small>Estimativa das negociações em andamento</small></article><article class="metric-card"><span>Negócios ganhos</span><strong>${wonOpportunities.length}</strong><small>${money(wonTotal)} em valor estimado</small></article><article class="metric-card accent"><span>Acompanhamentos abertos</span><strong>${state.tasks.length}</strong><small>Tarefas pendentes</small></article></section>
       <section class="pipeline-panel" id="pipeline"><div class="panel-heading"><div><h2>Funil de oportunidades</h2><p>Etapas adaptadas para ${esc(segments.find(([key]) => key === org?.segment)?.[1] || 'o segmento da organização')}; arraste os cartões ou escolha uma etapa</p></div><button class="button outline" id="refresh">Atualizar ↻</button></div><div class="pipeline-board">${grouped}</div></section>
       <section class="tasks-panel"><div class="panel-heading"><div><h2>Acompanhamentos</h2><p>Tarefas em aberto ligadas às oportunidades</p></div></div><div class="tasks-list">${taskRows}</div></section>
@@ -284,6 +339,7 @@ function renderWorkspace() {
     <dialog id="resource-dialog"><form id="resource-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">ESPAÇO FÍSICO · CADASTRO</p><h2>Disponibilizar espaço</h2></div><button type="button" class="icon-button" id="close-resource" aria-label="Fechar">×</button></div><div id="resource-notice" class="notice" hidden></div><label>Nome do espaço<input name="name" required minlength="2" maxlength="160" placeholder="Ex.: Sala Ipê"></label><div class="form-row"><label>Tipo<select name="space_type"><option value="meeting_room">Sala de reunião</option><option value="private_desk">Mesa privativa</option><option value="podcast_studio">Estúdio de podcast</option></select></label><label>Capacidade (pessoas)<input name="capacity" type="number" min="1" max="100" value="4" required></label></div><label>Descrição<textarea name="description" rows="3" maxlength="1000" placeholder="Equipamentos, estrutura e orientações"></textarea></label><div class="form-row"><label>Valor por hora (R$)<input name="hourly_rate" type="number" min="0" step="0.01" value="0" required></label><label>Disponível das<input name="opening_time" type="time" value="08:00" required></label></div><label>Até<input name="closing_time" type="time" value="18:00" required></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-resource">Cancelar</button><button class="button primary" type="submit">Salvar espaço</button></div></form></dialog>
     <dialog id="reservation-dialog"><form id="reservation-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">AGENDA · SOLICITAÇÃO</p><h2 id="reservation-title">Reservar espaço</h2></div><button type="button" class="icon-button" id="close-reservation" aria-label="Fechar">×</button></div><div id="reservation-notice" class="notice" hidden></div><input name="resource_id" type="hidden"><label>Data e hora inicial<input name="starts_at" type="datetime-local" required></label><label>Data e hora final<input name="ends_at" type="datetime-local" required></label><label>Finalidade<textarea name="purpose" rows="3" required minlength="3" maxlength="500" placeholder="Ex.: reunião com cliente ou gravação de episódio"></textarea></label><p class="tiny muted">A reserva fica pendente até a confirmação da equipe do espaço. O sistema impede sobreposição de horários.</p><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-reservation">Cancelar</button><button class="button primary" type="submit">Solicitar reserva</button></div></form></dialog>
     <dialog id="service-dialog"><form id="service-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CATÁLOGO DA ORGANIZAÇÃO</p><h2 id="service-dialog-title">Adicionar serviço</h2></div><button type="button" class="icon-button" id="close-service" aria-label="Fechar">×</button></div><div id="service-notice" class="notice" hidden></div><label>Nome do serviço<input name="name" required maxlength="160" placeholder="Ex.: Consultoria para abertura de empresa"></label><label>Descrição<textarea name="description" rows="4" maxlength="1000" placeholder="Explique o que está incluído e para quem é indicado"></textarea></label><label>Preço inicial (opcional)<input name="price_from" type="number" min="0" step="0.01" placeholder="0,00"></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-service">Cancelar</button><button class="button primary" type="submit">Salvar serviço</button></div></form></dialog>`
+  setupWorkspaceViews()
   document.querySelector('#org-select').addEventListener('change', async (event) => { state.orgId = event.target.value; state.role = state.orgs.find((item) => item.id === state.orgId)?.role || ''; await refreshWorkspace() })
   document.querySelector('#logout').addEventListener('click', () => supabase.auth.signOut())
   document.querySelector('#new-opportunity').addEventListener('click', () => document.querySelector('#opportunity-dialog').showModal())
@@ -357,7 +413,23 @@ function renderWorkspace() {
     column.addEventListener('drop', (event) => { event.preventDefault(); column.classList.remove('drag-over'); changeOpportunityStage(event.dataTransfer.getData('text/plain'), column.dataset.stage) })
   })
   document.querySelector('#refresh').addEventListener('click', refreshWorkspace)
-  document.querySelectorAll('.nav-item[href^="#"]').forEach((link) => link.addEventListener('click', () => { document.querySelectorAll('.nav-item').forEach((item) => item.classList.remove('active')); link.classList.add('active') }))
+  document.querySelectorAll('.nav-item[data-view]').forEach((link) => link.addEventListener('click', (event) => { event.preventDefault(); applyWorkspaceView(link.dataset.view, { pushHistory: true }) }))
+}
+
+function setupWorkspaceViews() {
+  const sectionsByView = {
+    overview: ['.metric-grid', '.tasks-panel', '.results-panel', '.privacy-note'],
+    opportunities: ['.pipeline-panel'],
+    contacts: ['.contacts-panel'],
+    finance: ['.receivables-panel', '.payables-panel'],
+    team: ['.team-panel'],
+    partners: ['.partners-panel'],
+    reservations: ['.reservations-panel'],
+  }
+  for (const [view, selectors] of Object.entries(sectionsByView)) {
+    for (const selector of selectors) app.querySelectorAll(selector).forEach((section) => { section.dataset.moduleView = view })
+  }
+  applyWorkspaceView(workspaceViewFromHash(), { scrollToTop: false })
 }
 
 function partnerCard(partner, canRequest) {
@@ -783,3 +855,4 @@ async function start() {
 }
 
 start()
+
