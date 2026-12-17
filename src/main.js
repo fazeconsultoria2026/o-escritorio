@@ -15,7 +15,7 @@ const stages = [
   ['lead_received', 'Novos leads'], ['contacted', 'Em contato'], ['qualified', 'Qualificados'],
   ['proposal_sent', 'Proposta enviada'], ['negotiation', 'Negociação'],
 ]
-let state = { session: null, orgs: [], orgId: '', opportunities: [], tasks: [], role: '', busy: false }
+let state = { session: null, orgs: [], orgId: '', opportunities: [], tasks: [], contacts: [], role: '', busy: false, editingContactId: '' }
 
 function esc(value = '') {
   return String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
@@ -121,6 +121,15 @@ async function loadTasks() {
   state.tasks = data || []
 }
 
+async function loadContacts() {
+  if (!state.orgId) return
+  const { data, error } = await supabase.from('contacts')
+    .select('id,display_name,company_name,contact_kind,email,phone,source,notes,contact_consent_at,created_at')
+    .eq('organization_id', state.orgId).order('created_at', { ascending: false }).limit(300)
+  if (error) throw error
+  state.contacts = data || []
+}
+
 function renderWorkspace() {
   const org = state.orgs.find((item) => item.id === state.orgId)
   const canCreate = ['owner', 'admin', 'member'].includes(state.role)
@@ -137,15 +146,17 @@ function renderWorkspace() {
   const taskRows = state.tasks.length ? state.tasks.map(taskCard).join('') : '<div class="tasks-empty">Nenhum acompanhamento em aberto. Use “Adicionar acompanhamento” em uma oportunidade para criar o primeiro.</div>'
   const closedRows = closedOpportunities.length ? closedOpportunities.slice(0, 10).map(closedOpportunityRow).join('') : '<div class="tasks-empty">Ainda não há oportunidades encerradas.</div>'
   app.innerHTML = `
-    <div class="app-shell"><aside class="sidebar"><div class="side-brand"><div class="brand-mark">oe</div><div><b>O Escritório</b><span>GESTÃO CONECTADA</span></div></div><div class="side-label">ESPAÇO DE TRABALHO</div><label class="org-select-label"><select id="org-select">${organizations}</select></label><nav class="side-nav"><a class="nav-item active" href="#"><span>▦</span>Visão geral</a><a class="nav-item" href="#pipeline"><span>◉</span>Oportunidades</a><a class="nav-item" href="#parceiros" title="Em preparação"><span>◇</span>Rede de parceiros <i>em breve</i></a></nav><div class="sidebar-bottom"><div class="avatar">${esc((state.session.user.email || 'U')[0].toUpperCase())}</div><div class="user-meta"><b>${esc(state.session.user.email)}</b><span>${esc(state.role)}</span></div><button id="logout" class="icon-button" aria-label="Sair">↗</button></div></aside>
+    <div class="app-shell"><aside class="sidebar"><div class="side-brand"><div class="brand-mark">oe</div><div><b>O Escritório</b><span>GESTÃO CONECTADA</span></div></div><div class="side-label">ESPAÇO DE TRABALHO</div><label class="org-select-label"><select id="org-select">${organizations}</select></label><nav class="side-nav"><a class="nav-item active" href="#"><span>▦</span>Visão geral</a><a class="nav-item" href="#pipeline"><span>◉</span>Oportunidades</a><a class="nav-item" href="#contacts"><span>♙</span>Contatos</a><a class="nav-item" href="#parceiros" title="Em preparação"><span>◇</span>Rede de parceiros <i>em breve</i></a></nav><div class="sidebar-bottom"><div class="avatar">${esc((state.session.user.email || 'U')[0].toUpperCase())}</div><div class="user-meta"><b>${esc(state.session.user.email)}</b><span>${esc(state.role)}</span></div><button id="logout" class="icon-button" aria-label="Sair">↗</button></div></aside>
     <main class="main-content"><header class="topbar"><span>Início <b>/</b> Visão geral</span><span class="location">◉ &nbsp; GARANHUNS, PE</span></header><div class="page-content"><div class="page-heading"><div><p class="eyebrow">PAINEL DE OPERAÇÃO</p><h1>Bom trabalho, ${esc((state.session.user.email || '').split('@')[0])}.</h1><p class="muted">Acompanhe o movimento de ${esc(org?.display_name || 'sua empresa')}.</p></div><button class="button primary" id="new-opportunity" ${canCreate ? '' : 'disabled'}>＋ &nbsp;Nova oportunidade</button></div>
       <div id="notice" class="notice" hidden></div><section class="metric-grid"><article class="metric-card"><span>Oportunidades abertas</span><strong>${openOpportunities.length}</strong><small>Em andamento no funil</small></article><article class="metric-card"><span>Valor potencial aberto</span><strong>${money(total)}</strong><small>Estimativa das negociações em andamento</small></article><article class="metric-card"><span>Negócios ganhos</span><strong>${wonOpportunities.length}</strong><small>${money(wonTotal)} em valor estimado</small></article><article class="metric-card accent"><span>Acompanhamentos abertos</span><strong>${state.tasks.length}</strong><small>Tarefas pendentes</small></article></section>
       <section class="pipeline-panel" id="pipeline"><div class="panel-heading"><div><h2>Funil de oportunidades</h2><p>Arraste os cartões ou escolha a etapa no próprio cartão</p></div><button class="button outline" id="refresh">Atualizar ↻</button></div><div class="pipeline-board">${grouped}</div></section>
       <section class="tasks-panel"><div class="panel-heading"><div><h2>Acompanhamentos</h2><p>Tarefas em aberto ligadas às oportunidades</p></div></div><div class="tasks-list">${taskRows}</div></section>
-      <section class="tasks-panel results-panel"><div class="panel-heading"><div><h2>Resultados encerrados</h2><p>Oportunidades ganhas ou perdidas recentemente</p></div></div><div class="results-list">${closedRows}</div></section><p class="privacy-note">Os dados são isolados por organização e protegidos pelas regras de acesso do banco.</p></div></main></div>
+      <section class="tasks-panel results-panel"><div class="panel-heading"><div><h2>Resultados encerrados</h2><p>Oportunidades ganhas ou perdidas recentemente</p></div></div><div class="results-list">${closedRows}</div></section>
+      <section class="contacts-panel" id="contacts"><div class="panel-heading"><div><h2>Agenda de contatos</h2><p>Contatos e empresas deste espaço de trabalho</p></div><button class="button primary" id="new-contact" ${canCreate ? '' : 'disabled'}>＋ Novo contato</button></div><div class="contacts-toolbar"><input id="contact-search" type="search" placeholder="Buscar por nome, empresa ou e-mail" aria-label="Buscar contatos"><span>${state.contacts.length} contatos</span></div><div class="contacts-list" id="contacts-list">${contactsContent(state.contacts, canCreate)}</div></section><p class="privacy-note">Os dados são isolados por organização e protegidos pelas regras de acesso do banco. Registre dados de contato apenas quando houver uma finalidade adequada e autorização.</p></div></main></div>
     <dialog id="opportunity-dialog"><form id="opportunity-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CRM · NOVO REGISTRO</p><h2>Nova oportunidade</h2></div><button type="button" class="icon-button" id="close-dialog" aria-label="Fechar">×</button></div><div id="dialog-notice" class="notice" hidden></div><label>Nome do contato<input name="contact_name" required maxlength="160" placeholder="Nome da pessoa ou empresa"></label><label>Empresa (opcional)<input name="company_name" maxlength="160" placeholder="Razão ou nome comercial"></label><label>O que essa pessoa precisa?<input name="title" required maxlength="180" placeholder="Ex.: Consultoria para abertura de empresa"></label><div class="form-row"><label>Etapa<select name="stage">${stages.map(([key, label]) => `<option value="${key}">${label}</option>`).join('')}</select></label><label>Valor estimado (R$)<input name="expected_value" type="number" min="0" step="0.01" value="0"></label></div><div class="form-row"><label>Origem<input name="source" placeholder="Indicação, evento…"></label><label>Próximo contato<input name="next_action_at" type="date"></label></div><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-dialog">Cancelar</button><button class="button primary" type="submit">Salvar oportunidade</button></div></form></dialog>
     <dialog id="task-dialog"><form id="task-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CRM · ACOMPANHAMENTO</p><h2>Nova tarefa</h2><p id="task-opportunity-label" class="muted"></p></div><button type="button" class="icon-button" id="close-task-dialog" aria-label="Fechar">×</button></div><div id="task-notice" class="notice" hidden></div><input name="opportunity_id" type="hidden"><label>O que precisa ser feito?<input name="title" required maxlength="180" placeholder="Ex.: Ligar para apresentar a proposta"></label><label>Observações (opcional)<textarea name="description" rows="3" maxlength="2000" placeholder="Detalhes para orientar o acompanhamento"></textarea></label><label>Prazo<input name="due_at" type="date"></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-task-dialog">Cancelar</button><button class="button primary" type="submit">Salvar acompanhamento</button></div></form></dialog>
-    <dialog id="outcome-dialog"><form id="outcome-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CRM · ENCERRAMENTO</p><h2>Registrar resultado</h2><p id="outcome-opportunity-label" class="muted"></p></div><button type="button" class="icon-button" id="close-outcome-dialog" aria-label="Fechar">×</button></div><div id="outcome-notice" class="notice" hidden></div><input name="opportunity_id" type="hidden"><label>Resultado<select name="status" id="outcome-status"><option value="won">Ganha</option><option value="lost">Perdida</option></select></label><label id="loss-reason-field">Motivo da perda (opcional)<textarea name="loss_reason" rows="3" maxlength="1000" placeholder="Ex.: Prazo, preço ou escolha por outro fornecedor"></textarea></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-outcome-dialog">Cancelar</button><button class="button primary" type="submit">Salvar resultado</button></div></form></dialog>`
+    <dialog id="outcome-dialog"><form id="outcome-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CRM · ENCERRAMENTO</p><h2>Registrar resultado</h2><p id="outcome-opportunity-label" class="muted"></p></div><button type="button" class="icon-button" id="close-outcome-dialog" aria-label="Fechar">×</button></div><div id="outcome-notice" class="notice" hidden></div><input name="opportunity_id" type="hidden"><label>Resultado<select name="status" id="outcome-status"><option value="won">Ganha</option><option value="lost">Perdida</option></select></label><label id="loss-reason-field">Motivo da perda (opcional)<textarea name="loss_reason" rows="3" maxlength="1000" placeholder="Ex.: Prazo, preço ou escolha por outro fornecedor"></textarea></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-outcome-dialog">Cancelar</button><button class="button primary" type="submit">Salvar resultado</button></div></form></dialog>
+    <dialog id="contact-dialog"><form id="contact-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CRM · CONTATOS</p><h2 id="contact-dialog-title">Novo contato</h2></div><button type="button" class="icon-button" id="close-contact-dialog" aria-label="Fechar">×</button></div><div id="contact-notice" class="notice" hidden></div><label>Nome<input name="display_name" required minlength="1" maxlength="160" placeholder="Nome da pessoa ou empresa"></label><label>Empresa (opcional)<input name="company_name" maxlength="160" placeholder="Nome comercial"></label><div class="form-row"><label>E-mail<input name="email" type="email" maxlength="254" placeholder="contato@empresa.com"></label><label>Telefone<input name="phone" type="tel" maxlength="40" placeholder="(87) 99999-9999"></label></div><div class="form-row"><label>Origem<input name="source" maxlength="160" placeholder="Indicação, evento…"></label><label class="consent-field"><input name="consent" type="checkbox">Tenho autorização para registrar e usar este e-mail ou telefone.</label></div><label>Observações (opcional)<textarea name="notes" rows="3" maxlength="2000" placeholder="Informações comerciais necessárias"></textarea></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-contact-dialog">Cancelar</button><button class="button primary" type="submit">Salvar contato</button></div></form></dialog>`
   document.querySelector('#org-select').addEventListener('change', async (event) => { state.orgId = event.target.value; state.role = state.orgs.find((item) => item.id === state.orgId)?.role || ''; await refreshWorkspace() })
   document.querySelector('#logout').addEventListener('click', () => supabase.auth.signOut())
   document.querySelector('#new-opportunity').addEventListener('click', () => document.querySelector('#opportunity-dialog').showModal())
@@ -160,6 +171,12 @@ function renderWorkspace() {
   document.querySelector('#cancel-outcome-dialog').addEventListener('click', closeOutcomeDialog)
   document.querySelector('#outcome-status').addEventListener('change', updateLossReasonVisibility)
   document.querySelectorAll('.record-outcome').forEach((button) => button.addEventListener('click', () => openOutcomeDialog(button.dataset.id)))
+  document.querySelector('#new-contact').addEventListener('click', () => openContactDialog())
+  document.querySelector('#close-contact-dialog').addEventListener('click', closeContactDialog)
+  document.querySelector('#cancel-contact-dialog').addEventListener('click', closeContactDialog)
+  document.querySelector('#contact-form').addEventListener('submit', saveContact)
+  document.querySelector('#contact-search').addEventListener('input', filterContacts)
+  document.querySelectorAll('.edit-contact').forEach((button) => button.addEventListener('click', () => openContactDialog(button.dataset.id)))
   document.querySelectorAll('.stage-select').forEach((select) => select.addEventListener('change', (event) => changeOpportunityStage(event.currentTarget.dataset.id, event.currentTarget.value)))
   document.querySelectorAll('.add-task').forEach((button) => button.addEventListener('click', () => openTaskDialog(button.dataset.id)))
   document.querySelectorAll('.complete-task').forEach((button) => button.addEventListener('click', () => completeTask(button.dataset.id)))
@@ -185,6 +202,10 @@ function closedOpportunityRow(item) {
   const won = item.status === 'won'
   const contact = item.contacts?.company_name || item.contacts?.display_name || 'Contato'
   return `<article class="task-card result-row"><div class="task-copy"><b>${esc(item.title)}</b><span>${esc(contact)} · ${money(item.expected_value)}</span>${!won && item.loss_reason ? `<p>Motivo: ${esc(item.loss_reason)}</p>` : ''}</div><span class="result-badge ${won ? 'won' : 'lost'}">${won ? 'Ganha' : 'Perdida'}</span></article>`
+}
+function contactsContent(contacts, canEdit) {
+  if (!contacts.length) return '<div class="tasks-empty">Nenhum contato cadastrado neste espaço.</div>'
+  return contacts.map((contact) => `<article class="contact-row" data-search="${esc([contact.display_name, contact.company_name, contact.email].filter(Boolean).join(' ').toLowerCase())}"><div class="contact-avatar">${esc((contact.display_name || '?')[0].toUpperCase())}</div><div class="contact-main"><b>${esc(contact.display_name)}</b><span>${esc(contact.company_name || (contact.contact_kind === 'company' ? 'Empresa' : 'Pessoa'))}</span></div><div class="contact-channel">${contact.email ? `<a href="mailto:${esc(contact.email)}">${esc(contact.email)}</a>` : ''}${contact.phone ? `<a href="tel:${esc(contact.phone)}">${esc(contact.phone)}</a>` : ''}</div><span class="contact-origin">${esc(contact.source || 'Origem não informada')}</span><button class="button quiet edit-contact" data-id="${contact.id}" ${canEdit ? '' : 'disabled'}>Editar</button></article>`).join('')
 }
 function taskCard(task) {
   const deadline = task.due_at ? date(task.due_at) : 'Sem prazo'
@@ -274,6 +295,58 @@ function setTaskMessage(text) {
   const box = document.querySelector('#task-notice')
   box.textContent = text; box.dataset.type = 'error'; box.hidden = false
 }
+function openContactDialog(contactId = '') {
+  const form = document.querySelector('#contact-form')
+  form.reset()
+  state.editingContactId = contactId
+  const contact = state.contacts.find((item) => item.id === contactId)
+  document.querySelector('#contact-dialog-title').textContent = contact ? 'Editar contato' : 'Novo contato'
+  document.querySelector('#contact-notice').hidden = true
+  if (contact) {
+    form.elements.namedItem('display_name').value = contact.display_name || ''
+    form.elements.namedItem('company_name').value = contact.company_name || ''
+    form.elements.namedItem('email').value = contact.email || ''
+    form.elements.namedItem('phone').value = contact.phone || ''
+    form.elements.namedItem('source').value = contact.source || ''
+    form.elements.namedItem('notes').value = contact.notes || ''
+    form.elements.namedItem('consent').checked = Boolean(contact.contact_consent_at)
+  }
+  document.querySelector('#contact-dialog').showModal()
+}
+function closeContactDialog() { document.querySelector('#contact-dialog')?.close() }
+async function saveContact(event) {
+  event.preventDefault()
+  const form = new FormData(event.currentTarget)
+  const email = String(form.get('email') || '').trim()
+  const phone = String(form.get('phone') || '').trim()
+  const consent = form.get('consent') === 'on'
+  if ((email || phone) && !consent) return setContactMessage('Marque a autorização antes de salvar e-mail ou telefone.')
+  const payload = {
+    organization_id: state.orgId,
+    display_name: String(form.get('display_name') || '').trim(),
+    company_name: String(form.get('company_name') || '').trim() || null,
+    contact_kind: String(form.get('company_name') || '').trim() ? 'company' : 'person',
+    email: email || null,
+    phone: phone || null,
+    source: String(form.get('source') || '').trim() || null,
+    notes: String(form.get('notes') || '').trim() || null,
+    contact_consent_at: consent ? new Date().toISOString() : null,
+  }
+  const result = state.editingContactId
+    ? await supabase.from('contacts').update(payload).eq('organization_id', state.orgId).eq('id', state.editingContactId)
+    : await supabase.from('contacts').insert(payload)
+  if (result.error) return setContactMessage(dbError(result.error))
+  closeContactDialog()
+  await refreshWorkspace()
+}
+function setContactMessage(text) {
+  const box = document.querySelector('#contact-notice')
+  box.textContent = text; box.dataset.type = 'error'; box.hidden = false
+}
+function filterContacts(event) {
+  const query = event.currentTarget.value.trim().toLowerCase()
+  document.querySelectorAll('.contact-row').forEach((row) => { row.hidden = !row.dataset.search.includes(query) })
+}
 async function saveOpportunity(event) {
   event.preventDefault()
   const form = new FormData(event.currentTarget)
@@ -302,14 +375,14 @@ function dbError(error) {
   return error.message || 'Não foi possível concluir a operação.'
 }
 async function refreshWorkspace() {
-  try { await loadOrganizations(); await loadOpportunities(); await loadTasks(); renderWorkspace() }
+  try { await loadOrganizations(); await loadOpportunities(); await loadTasks(); await loadContacts(); renderWorkspace() }
   catch (error) { app.querySelector('#notice')?.removeAttribute('hidden'); message(dbError(error)) }
 }
 async function loadWorkspace() {
   try {
     await loadOrganizations()
     if (!state.orgs.length) return renderEmptyOrg()
-    await loadOpportunities(); await loadTasks(); renderWorkspace()
+    await loadOpportunities(); await loadTasks(); await loadContacts(); renderWorkspace()
   } catch (error) {
     renderAuth(); message(dbError(error))
   }
