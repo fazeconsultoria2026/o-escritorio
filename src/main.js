@@ -246,7 +246,7 @@ async function createOrganization(event) {
 async function loadOpportunities() {
   if (!state.orgId) return
   const { data, error } = await supabase.from('opportunities')
-    .select('id,title,stage,status,expected_value,source,next_action_at,created_at,contacts(display_name,company_name)')
+    .select('id,contact_id,title,stage,status,expected_value,source,next_action_at,created_at,contacts(display_name,company_name)')
     .eq('organization_id', state.orgId).order('updated_at', { ascending: false }).limit(200)
   if (error) throw error
   state.opportunities = data || []
@@ -420,6 +420,7 @@ function renderWorkspace() {
   document.querySelector('#contact-search').addEventListener('input', filterContacts)
   document.querySelectorAll('.edit-contact').forEach((button) => button.addEventListener('click', () => openContactDialog(button.dataset.id)))
   document.querySelector('#new-receivable').addEventListener('click', openReceivableDialog)
+  document.querySelectorAll('.create-receivable-from-opportunity').forEach((button) => button.addEventListener('click', () => openReceivableDialog(button.dataset.id)))
   document.querySelector('#close-receivable').addEventListener('click', closeReceivableDialog)
   document.querySelector('#cancel-receivable').addEventListener('click', closeReceivableDialog)
   document.querySelector('#receivable-form').addEventListener('submit', saveReceivable)
@@ -514,7 +515,20 @@ function payableCard(item) {
   const status = item.status === 'paid' ? 'Paga' : item.status === 'cancelled' ? 'Cancelada' : overdue ? 'Em atraso' : 'Em aberto'
   return `<article class="receivable-row"><div class="receivable-copy"><b>${esc(item.description)}</b><span>${esc(item.supplier_name)} · Vencimento ${new Intl.DateTimeFormat('pt-BR').format(due)}</span></div><strong>${money(item.amount)}</strong><span class="result-badge ${item.status === 'paid' ? 'won' : overdue ? 'lost' : ''}">${status}</span>${item.status === 'open' ? `<button class="button quiet mark-payable-paid" data-id="${item.id}" ${['owner','admin','member'].includes(state.role) ? '' : 'disabled'}>Registrar pagamento</button>` : ''}</article>`
 }
-function openReceivableDialog() { document.querySelector('#receivable-form').reset(); document.querySelector('#receivable-notice').hidden = true; document.querySelector('#receivable-dialog').showModal() }
+function openReceivableDialog(opportunityId = '') {
+  const form = document.querySelector('#receivable-form')
+  form.reset()
+  document.querySelector('#receivable-notice').hidden = true
+  if (opportunityId) {
+    const opportunity = state.opportunities.find((item) => item.id === opportunityId)
+    if (opportunity) {
+      form.elements.description.value = opportunity.title
+      form.elements.opportunity_id.value = opportunity.id
+      form.elements.contact_id.value = opportunity.contact_id || ''
+    }
+  }
+  document.querySelector('#receivable-dialog').showModal()
+}
 function closeReceivableDialog() { document.querySelector('#receivable-dialog')?.close() }
 async function saveReceivable(event) {
   event.preventDefault()
@@ -717,7 +731,7 @@ function opportunityCard(item) {
 function closedOpportunityRow(item) {
   const won = item.status === 'won'
   const contact = item.contacts?.company_name || item.contacts?.display_name || 'Contato'
-  return `<article class="task-card result-row"><div class="task-copy"><b>${esc(item.title)}</b><span>${esc(contact)} · ${money(item.expected_value)}</span>${!won && item.loss_reason ? `<p>Motivo: ${esc(item.loss_reason)}</p>` : ''}</div><span class="result-badge ${won ? 'won' : 'lost'}">${won ? 'Ganha' : 'Perdida'}</span></article>`
+  return `<article class="task-card result-row"><div class="task-copy"><b>${esc(item.title)}</b><span>${esc(contact)} · ${money(item.expected_value)}</span>${!won && item.loss_reason ? `<p>Motivo: ${esc(item.loss_reason)}</p>` : ''}</div><span class="result-badge ${won ? 'won' : 'lost'}">${won ? 'Ganha' : 'Perdida'}</span>${won && state.receivablesSchemaReady && ['owner','admin','member'].includes(state.role) ? `<button class="button outline create-receivable-from-opportunity" data-id="${item.id}">Preparar cobrança</button>` : ''}</article>`
 }
 function contactsContent(contacts, canEdit) {
   if (!contacts.length) return '<div class="tasks-empty">Nenhum contato cadastrado neste espaço.</div>'
