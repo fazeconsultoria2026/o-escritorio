@@ -238,7 +238,7 @@ async function loadOrganizations() {
 }
 async function loadMembers() {
   if (!state.orgId) return
-  const { data, error } = await supabase.from('organization_memberships').select('user_id,role,active,created_at').eq('organization_id', state.orgId).eq('active', true).order('created_at')
+  const { data, error } = await supabase.from('organization_memberships').select('user_id,role,active,created_at,user_profiles!organization_memberships_user_profiles_fkey(display_name)').eq('organization_id', state.orgId).eq('active', true).order('created_at')
   if (error) throw error
   state.members = data || []
 }
