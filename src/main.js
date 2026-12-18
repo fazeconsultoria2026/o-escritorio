@@ -40,6 +40,7 @@ const leadMessageScripts = [
   ['after_sales', 'Pós-venda / indicação de parceiro'],
 ]
 const dailyBpoGoals = { lead_created: 10, whatsapp_sent: 15, followup_completed: 5 }
+const pilotGoalDefaults = { new_client_goal: 5, active_partner_goal: 10, monthly_revenue_goal: 10000 }
 const stages = [
   ['lead_received', 'Novos leads'], ['contacted', 'Em contato'], ['qualified', 'Qualificados'],
   ['proposal_sent', 'Proposta enviada'], ['negotiation', 'Negociação'],
@@ -84,7 +85,7 @@ const opportunityFieldsBySegment = {
   music: [['performance_type','Formato da apresentação'],['event_date','Data do evento','date'],['event_city','Cidade do evento'],['audience_size','Público estimado'],['event_structure','Estrutura necessária']],
   other: [['need_category','Produto ou serviço solicitado'],['delivery_format','Formato de atendimento'],['target_date','Prazo desejado','date']],
 }
-let state = { session: null, orgs: [], orgId: '', publicLeadSlug: '', publicLeadSlugSchemaReady: false, dailyLeadActivity: { lead_created: 0, whatsapp_sent: 0, followup_completed: 0 }, dailyLeadActivitySchemaReady: false, opportunities: [], tasks: [], contacts: [], contactPrivacySchemaReady: false, leads: [], leadsSchemaReady: true, leadFilters: { search: '', segment: '', source: '', temperature: '', status: '' }, receivables: [], payables: [], receivablesSchemaReady: true, payablesSchemaReady: true, members: [], invitationCode: '', services: [], publicServices: [], editingServiceId: '', partners: [], ownPartnerProfile: null, partnerRequests: [], bookableResources: [], reservations: [], reservationSchemaReady: true, role: '', busy: false, editingContactId: '', activeView: 'overview' }
+let state = { session: null, orgs: [], orgId: '', publicLeadSlug: '', publicLeadSlugSchemaReady: false, dailyLeadActivity: { lead_created: 0, whatsapp_sent: 0, followup_completed: 0 }, dailyLeadActivitySchemaReady: false, pilotMetrics: null, pilotGoals: { ...pilotGoalDefaults }, pilotSchemaReady: false, partnerLocationSchemaReady: false, partnerMatchIndex: [], opportunities: [], tasks: [], contacts: [], contactPrivacySchemaReady: false, leads: [], leadsSchemaReady: true, leadFilters: { search: '', segment: '', source: '', temperature: '', status: '' }, receivables: [], payables: [], receivablesSchemaReady: true, payablesSchemaReady: true, members: [], invitationCode: '', services: [], publicServices: [], editingServiceId: '', partners: [], ownPartnerProfile: null, partnerRequests: [], bookableResources: [], reservations: [], reservationSchemaReady: true, role: '', busy: false, editingContactId: '', activeView: 'overview' }
 
 const workspaceViews = {
   overview: { hash: '#overview', label: 'Visão geral', eyebrow: 'PAINEL DE OPERAÇÃO' },
@@ -526,24 +527,46 @@ async function loadPayables() {
 }
 
 async function loadPartnerNetwork() {
+  state.partnerLocationSchemaReady = false
   if (!state.orgId) return
-  const [directory, ownProfile, sent, received] = await Promise.all([
-    supabase.from('partner_profiles').select('organization_id,public_name,summary,categories,service_regions,public_contact,status,organizations(display_name,segment,custom_segment)').eq('status', 'published').limit(100),
-    supabase.from('partner_profiles').select('organization_id,public_name,summary,categories,service_regions,public_contact,status').eq('organization_id', state.orgId).maybeSingle(),
+  const [profileWithLocation, sent, received] = await Promise.all([
+    supabase.from('partner_profiles').select('organization_id,public_name,summary,categories,service_regions,city,state,public_contact,status').eq('organization_id', state.orgId).maybeSingle(),
     supabase.from('partner_requests').select('id,requesting_organization_id,partner_organization_id,need_summary,status,created_at').eq('requesting_organization_id', state.orgId).order('created_at', { ascending: false }).limit(50),
     supabase.from('partner_requests').select('id,requesting_organization_id,partner_organization_id,need_summary,status,created_at').eq('partner_organization_id', state.orgId).order('created_at', { ascending: false }).limit(50),
   ])
-  const failure = directory.error || ownProfile.error || sent.error || received.error
+  let ownProfile = profileWithLocation
+  state.partnerLocationSchemaReady = !profileWithLocation.error
+  if (profileWithLocation.error && ['42703', 'PGRST204'].includes(profileWithLocation.error.code)) {
+    state.partnerLocationSchemaReady = false
+    ownProfile = await supabase.from('partner_profiles')
+      .select('organization_id,public_name,summary,categories,service_regions,public_contact,status')
+      .eq('organization_id', state.orgId).maybeSingle()
+  }
+  const failure = ownProfile.error || (profileWithLocation.error && !['42703', 'PGRST204'].includes(profileWithLocation.error.code)) || sent.error || received.error
   if (failure) throw failure
-  const published = directory.data || []
+  let directory
+  try {
+    directory = await fetchAllRows(() => supabase.from('partner_profiles')
+      .select('organization_id,public_name,summary,categories,service_regions,city,state,public_contact,status,organizations(display_name,segment,custom_segment)')
+      .eq('status', 'published').order('organization_id'))
+  } catch (error) {
+    if (!['42703', 'PGRST204'].includes(error.code)) throw error
+    state.partnerLocationSchemaReady = false
+    directory = await fetchAllRows(() => supabase.from('partner_profiles')
+      .select('organization_id,public_name,summary,categories,service_regions,public_contact,status,organizations(display_name,segment,custom_segment)')
+      .eq('status', 'published').order('organization_id'))
+  }
+  const published = directory || []
   state.partners = published.filter((profile) => profile.organization_id !== state.orgId)
   const publicIds = state.partners.map((profile) => profile.organization_id)
   if (publicIds.length) {
-    const { data, error } = await supabase.from('service_catalog').select('id,organization_id,name,description,price_from').in('organization_id', publicIds).eq('active', true).order('name').limit(300)
-    if (error) throw error
+    const data = await fetchAllRows(() => supabase.from('service_catalog')
+      .select('id,organization_id,name,description,price_from')
+      .in('organization_id', publicIds).eq('active', true).order('name').order('id'))
     const profileByOrg = new Map(state.partners.map((profile) => [profile.organization_id, profile]))
-    state.publicServices = (data || []).map((service) => ({ ...service, partner: profileByOrg.get(service.organization_id) }))
+    state.publicServices = data.map((service) => ({ ...service, partner: profileByOrg.get(service.organization_id) }))
   } else state.publicServices = []
+  refreshPartnerMatchIndex()
   state.ownPartnerProfile = ownProfile.data || null
   state.partnerRequests = [
     ...(sent.data || []).map((item) => ({ ...item, direction: 'sent' })),
@@ -564,6 +587,29 @@ async function loadReservations() {
   state.reservationSchemaReady = true
   state.bookableResources = resources.data || []
   state.reservations = reservations.data || []
+}
+
+async function loadPilotDashboard() {
+  state.pilotMetrics = null
+  state.pilotGoals = { ...pilotGoalDefaults }
+  state.pilotSchemaReady = false
+  if (!state.orgId) return
+
+  const [metrics, goals] = await Promise.all([
+    supabase.rpc('get_pilot_dashboard_metrics', { p_organization_id: state.orgId }),
+    supabase.from('organization_pilot_goals')
+      .select('new_client_goal,active_partner_goal,monthly_revenue_goal')
+      .eq('organization_id', state.orgId)
+      .maybeSingle(),
+  ])
+  const errors = [metrics.error, goals.error].filter(Boolean)
+  if (errors.some((error) => ['42P01', 'PGRST202', 'PGRST205'].includes(error.code))) return
+  if (errors.length) throw errors[0]
+  if (!metrics.data || !goals.data) throw new Error('Os dados do Painel Piloto não foram retornados.')
+
+  state.pilotMetrics = metrics.data
+  state.pilotGoals = goals.data
+  state.pilotSchemaReady = true
 }
 
 function renderWorkspace() {
@@ -633,11 +679,19 @@ function renderWorkspace() {
     <dialog id="resource-dialog"><form id="resource-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">ESPAÇO FÍSICO · CADASTRO</p><h2>Disponibilizar espaço</h2></div><button type="button" class="icon-button" id="close-resource" aria-label="Fechar">×</button></div><div id="resource-notice" class="notice" hidden></div><label>Nome do espaço<input name="name" required minlength="2" maxlength="160" placeholder="Ex.: Sala Ipê"></label><div class="form-row"><label>Tipo<select name="space_type"><option value="meeting_room">Sala de reunião</option><option value="private_desk">Mesa privativa</option><option value="podcast_studio">Estúdio de podcast</option></select></label><label>Capacidade (pessoas)<input name="capacity" type="number" min="1" max="100" value="4" required></label></div><label>Descrição<textarea name="description" rows="3" maxlength="1000" placeholder="Equipamentos, estrutura e orientações"></textarea></label><div class="form-row"><label>Valor por hora (R$)<input name="hourly_rate" type="number" min="0" step="0.01" value="0" required></label><label>Disponível das<input name="opening_time" type="time" value="08:00" required></label></div><label>Até<input name="closing_time" type="time" value="18:00" required></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-resource">Cancelar</button><button class="button primary" type="submit">Salvar espaço</button></div></form></dialog>
     <dialog id="reservation-dialog"><form id="reservation-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">AGENDA · SOLICITAÇÃO</p><h2 id="reservation-title">Reservar espaço</h2></div><button type="button" class="icon-button" id="close-reservation" aria-label="Fechar">×</button></div><div id="reservation-notice" class="notice" hidden></div><input name="resource_id" type="hidden"><label>Data e hora inicial<input name="starts_at" type="datetime-local" required></label><label>Data e hora final<input name="ends_at" type="datetime-local" required></label><label>Finalidade<textarea name="purpose" rows="3" required minlength="3" maxlength="500" placeholder="Ex.: reunião com cliente ou gravação de episódio"></textarea></label><p class="tiny muted">A reserva fica pendente até a confirmação da equipe do espaço. O sistema impede sobreposição de horários.</p><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-reservation">Cancelar</button><button class="button primary" type="submit">Solicitar reserva</button></div></form></dialog>
     <dialog id="service-dialog"><form id="service-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CATÁLOGO DA ORGANIZAÇÃO</p><h2 id="service-dialog-title">Adicionar serviço</h2></div><button type="button" class="icon-button" id="close-service" aria-label="Fechar">×</button></div><div id="service-notice" class="notice" hidden></div><label>Nome do serviço<input name="name" required maxlength="160" placeholder="Ex.: Consultoria para abertura de empresa"></label><label>Descrição<textarea name="description" rows="4" maxlength="1000" placeholder="Explique o que está incluído e para quem é indicado"></textarea></label><label>Preço inicial (opcional)<input name="price_from" type="number" min="0" step="0.01" placeholder="0,00"></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-service">Cancelar</button><button class="button primary" type="submit">Salvar serviço</button></div></form></dialog>`
+  const serviceRegionsInput = app.querySelector('#partner-profile-form [name="service_regions"]')
+  serviceRegionsInput.placeholder = 'Garanhuns/PE, Recife/PE'
+  serviceRegionsInput.closest('label').insertAdjacentHTML('afterend', '<div class="form-row"><label>Cidade da organização<input name="city" required minlength="2" maxlength="100" value="Garanhuns" placeholder="Garanhuns"></label><label>UF<input name="state" required minlength="2" maxlength="2" value="PE" placeholder="PE"></label></div><p class="tiny muted">A sede é usada no matching local. O padrão é Garanhuns/PE; ajuste para a localização da organização.</p>')
+  app.querySelector('.metric-grid').insertAdjacentHTML('afterend', pilotDashboardContent())
+  app.querySelector('.own-profile-note').insertAdjacentHTML('afterend', partnerRecommendationPanel())
   app.querySelector('.side-nav').insertAdjacentHTML('beforeend', '<a class="nav-item" data-view="leads" href="#leads"><span>◎</span>Prospecção de Leads</a>')
   app.querySelector('.side-nav').insertAdjacentHTML('beforeend', '<a class="nav-item" data-view="data" href="#data"><span>▤</span>Dados, LGPD e Backup</a>')
   app.insertAdjacentHTML('beforeend', leadDialogsContent())
+  app.insertAdjacentHTML('beforeend', leadMatchingDialogContent())
   app.insertAdjacentHTML('beforeend', dataPrivacyDialogsContent())
   setupWorkspaceViews()
+  setupPilotDashboardInteractions()
+  setupPartnerMatchingInteractions()
   setupLeadInteractions(canCreate)
   setupDataInteractions()
   document.querySelector('#org-select').addEventListener('change', async (event) => { state.orgId = event.target.value; state.role = state.orgs.find((item) => item.id === state.orgId)?.role || ''; await refreshWorkspace() })
@@ -723,7 +777,7 @@ function renderWorkspace() {
 
 function setupWorkspaceViews() {
   const sectionsByView = {
-    overview: ['.metric-grid', '.getting-started', '.operations-alerts', '.tasks-panel', '.results-panel', '.privacy-note'],
+    overview: ['.metric-grid', '.pilot-panel', '.getting-started', '.operations-alerts', '.tasks-panel', '.results-panel', '.privacy-note'],
     opportunities: ['.pipeline-panel'],
     leads: ['.leads-panel'],
     contacts: ['.contacts-panel'],
@@ -781,6 +835,7 @@ function setupLeadInteractions(canCreate) {
       const button = event.target.closest?.('.lead-action')
       if (!button || button.disabled) return
       if (button.dataset.action === 'whatsapp') openLeadWhatsAppDialog(button.dataset.id)
+      if (button.dataset.action === 'match') openLeadMatchDialog(button.dataset.id)
       if (button.dataset.action === 'convert' && canCreate) openLeadConvertDialog(button.dataset.id)
       if (button.dataset.action === 'forward' && canCreate) openLeadForwardDialog(button.dataset.id)
     })
@@ -791,12 +846,255 @@ function setupLeadInteractions(canCreate) {
       updateLeadField(select.dataset.id, field, select.value)
     })
   }
+  document.querySelector('#lead-match-results').addEventListener('click', (event) => {
+    const button = event.target.closest?.('.partner-recommendation-forward')
+    if (!button || button.disabled) return
+    document.querySelector('#lead-match-dialog').close()
+    openPartnerRequestDialog(button.dataset.partnerId, button.dataset.needSummary, button.dataset.leadId)
+  })
+}
+
+function refreshPartnerMatchIndex() {
+  const servicesByPartner = new Map()
+  state.publicServices.forEach((service) => {
+    if (!servicesByPartner.has(service.organization_id)) servicesByPartner.set(service.organization_id, [])
+    servicesByPartner.get(service.organization_id).push(service)
+  })
+  state.partnerMatchIndex = state.partners.map((partner) => ({
+    partner,
+    candidates: [
+      partner.organizations?.segment,
+      ...(partner.categories || []),
+      ...(servicesByPartner.get(partner.organization_id) || []).flatMap((service) => [service.name, service.description]),
+    ].filter(Boolean).map(normalizeLeadToken),
+  }))
+}
+
+function partnerSegmentMatch(candidates, segment, customSegment = '') {
+  const expectedKey = normalizeLeadToken(segment)
+  const expectedLabel = normalizeLeadToken(segmentLabel(segment, customSegment))
+  const expectedCustom = normalizeLeadToken(customSegment)
+  return candidates.some((candidate) => (
+    candidate === expectedKey
+    || candidate === expectedLabel
+    || (expectedCustom && candidate === expectedCustom)
+    || (expectedLabel.length >= 4 && candidate.includes(expectedLabel))
+    || (candidate.length >= 4 && expectedLabel.includes(candidate))
+    || (expectedCustom.length >= 4 && candidate.includes(expectedCustom))
+  ))
+}
+
+const brazilStateNames = {
+  ac: 'acre', al: 'alagoas', ap: 'amapa', am: 'amazonas', ba: 'bahia', ce: 'ceara',
+  df: 'distrito federal', es: 'espirito santo', go: 'goias', ma: 'maranhao',
+  mt: 'mato grosso', ms: 'mato grosso do sul', mg: 'minas gerais', pa: 'para',
+  pb: 'paraiba', pr: 'parana', pe: 'pernambuco', pi: 'piaui', rj: 'rio de janeiro',
+  rn: 'rio grande do norte', rs: 'rio grande do sul', ro: 'rondonia', rr: 'roraima',
+  sc: 'santa catarina', sp: 'sao paulo', se: 'sergipe', to: 'tocantins',
+}
+
+function partnerServesLocality(partner, city, stateCode) {
+  const targetCity = normalizeLeadToken(city)
+  const targetState = normalizeLeadToken(stateCode)
+  if (!targetCity || !targetState) return false
+  if (normalizeLeadToken(partner.city) === targetCity && normalizeLeadToken(partner.state) === targetState) return true
+  const cityTokens = String(city).normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+  if (!cityTokens.length) return false
+
+  return (partner.service_regions || []).flatMap((region) => String(region).split(/[;,|]/)).some((region) => {
+    const tokens = region.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+    const cityMatches = tokens.some((_, index) => cityTokens.every((token, offset) => tokens[index + offset] === token))
+    if (!cityMatches) return false
+    const listedStateCode = tokens.find((token) => Object.prototype.hasOwnProperty.call(brazilStateNames, token))
+    const listedStateName = tokens.find((token) => Object.values(brazilStateNames).includes(token))
+    return (listedStateCode === targetState || listedStateName === brazilStateNames[targetState])
+  })
+}
+
+function recommendedPartners(segment, customSegment, city, stateCode) {
+  return state.partnerMatchIndex.map(({ partner, candidates }) => {
+    const segmentMatch = partnerSegmentMatch(candidates, segment, customSegment)
+    const localMatch = partnerServesLocality(partner, city, stateCode)
+    const rank = segmentMatch && localMatch ? 0 : segmentMatch ? 1 : localMatch ? 2 : -1
+    if (rank < 0) return null
+    return {
+      partner,
+      rank,
+      badge: ['Match Ideal Local', 'Especialista do Segmento', 'Rede Local'][rank],
+    }
+  }).filter(Boolean).sort((a, b) => a.rank - b.rank
+    || String(a.partner.public_name || a.partner.organizations?.display_name || '')
+      .localeCompare(String(b.partner.public_name || b.partner.organizations?.display_name || ''), 'pt-BR'))
+}
+
+function leadPartnerNeed(lead) {
+  const need = String(lead.notes || '').trim() || `Atendimento relacionado a ${leadSegmentLabel(lead)}`
+  return [
+    `Necessidade: ${need}`,
+    `Segmento: ${leadSegmentLabel(lead)}`,
+    `Localização: ${lead.city}, ${lead.state}`,
+  ].join('\n').slice(0, 1000)
+}
+
+function partnerRequestNeed(segment, customSegment, city, stateCode) {
+  return `Solicito apoio de um parceiro para uma demanda de ${segmentLabel(segment, customSegment)} em ${city || 'Garanhuns'}/${stateCode || 'PE'}. Poderiam entrar em contato para conversar sobre como atender essa necessidade?`
+}
+
+function partnerRecommendationCards(matches, canRequest, lead = null, defaultNeed = '') {
+  if (!matches.length) return '<div class="tasks-empty">Nenhum perfil publicado atende a esse segmento ou região. Confira as categorias e áreas atendidas nos perfis da rede.</div>'
+  const canForwardLead = !lead || (!['forwarded', 'converted', 'discarded'].includes(lead.status) && canRequest)
+  return `<div class="partner-recommendation-grid">${matches.slice(0, 6).map(({ partner, badge }) => {
+    const organization = partner.organizations || {}
+    const name = partner.public_name || organization.display_name || 'Parceiro'
+    const services = state.publicServices.filter((service) => service.organization_id === partner.organization_id)
+    const serviceNames = services.slice(0, 3).map((service) => service.name)
+    const need = lead ? leadPartnerNeed(lead) : defaultNeed
+    return `<article class="partner-recommendation-card"><div class="partner-recommendation-top"><span class="partner-match-badge match-${badge === 'Match Ideal Local' ? 'ideal' : badge === 'Especialista do Segmento' ? 'segment' : 'local'}">${badge}</span><span>${esc(segmentLabel(organization))}</span></div><h4>${esc(name)}</h4><p>${esc(partner.summary || 'Perfil publicado na rede de parceiros.')}</p>${partner.city && partner.state ? `<small>Sede: ${esc(partner.city)}/${esc(partner.state)}</small>` : ''}${serviceNames.length ? `<small>Serviços: ${esc(serviceNames.join(', '))}</small>` : ''}${partner.service_regions?.length ? `<small>Atende: ${esc(partner.service_regions.join(', '))}</small>` : ''}<button type="button" class="button outline partner-recommendation-forward" data-partner-id="${esc(partner.organization_id)}" data-lead-id="${esc(lead?.id || '')}" data-need-summary="${esc(need)}" ${canForwardLead ? '' : 'disabled'}>${lead ? 'Encaminhar com este parceiro' : 'Solicitar serviço'}</button></article>`
+  }).join('')}</div>`
+}
+
+function partnerRecommendationPanel() {
+  const organization = state.orgs.find((item) => item.id === state.orgId)
+  const segment = organization?.segment || 'services'
+  const customSegment = organization?.custom_segment || ''
+  const city = state.ownPartnerProfile?.city || 'Garanhuns'
+  const stateCode = state.ownPartnerProfile?.state || 'PE'
+  const matches = recommendedPartners(segment, customSegment, city, stateCode)
+  const need = partnerRequestNeed(segment, customSegment, city, stateCode)
+  const locationNote = state.partnerLocationSchemaReady
+    ? ''
+    : '<p class="tiny muted partner-match-schema-note">A localização da sede será salva após aplicar a migration 20261218194000_partner_matching_pilot_dashboard.sql. Até lá, o matching local usa as regiões informadas no perfil.</p>'
+  return `<section class="partner-matching-section">
+    <div class="panel-heading"><div><h2>Parceiros Recomendados pela Rede</h2><p>Encontre especialistas por segmento e região atendida.</p></div></div>
+    ${locationNote}
+    <div class="partner-match-filters" id="partner-match-filters">
+      <label>Segmento<select id="partner-match-segment">${segments.map(([key, label]) => `<option value="${esc(key)}" ${segment === key ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select></label>
+      <label id="partner-match-custom-field" ${segment === 'other' ? '' : 'hidden'}>Segmento personalizado<input id="partner-match-custom" maxlength="80" value="${esc(customSegment)}" placeholder="Informe o segmento"></label>
+      <label>Cidade<input id="partner-match-city" maxlength="100" value="${esc(city)}"></label>
+      <label>UF<input id="partner-match-state" minlength="2" maxlength="2" value="${esc(stateCode)}"></label>
+    </div>
+    <div id="partner-recommendation-results">${partnerRecommendationCards(matches, ['owner','admin','member'].includes(state.role), null, need)}</div>
+  </section>`
+}
+
+function setupPartnerMatchingInteractions() {
+  const filters = document.querySelector('#partner-match-filters')
+  const results = document.querySelector('#partner-recommendation-results')
+  if (!filters || !results) return
+
+  const updateResults = () => {
+    const segment = document.querySelector('#partner-match-segment').value
+    const customField = document.querySelector('#partner-match-custom-field')
+    const customSegment = segment === 'other' ? document.querySelector('#partner-match-custom').value.trim() : ''
+    const city = document.querySelector('#partner-match-city').value.trim()
+    const stateCode = document.querySelector('#partner-match-state').value.trim().toUpperCase()
+    customField.hidden = segment !== 'other'
+    const matches = recommendedPartners(segment, customSegment, city, stateCode)
+    results.innerHTML = partnerRecommendationCards(
+      matches,
+      ['owner', 'admin', 'member'].includes(state.role),
+      null,
+      partnerRequestNeed(segment, customSegment, city, stateCode),
+    )
+  }
+
+  filters.addEventListener('input', updateResults)
+  filters.addEventListener('change', updateResults)
+  results.addEventListener('click', (event) => {
+    const button = event.target.closest?.('.partner-recommendation-forward')
+    if (!button || button.disabled) return
+    openPartnerRequestDialog(button.dataset.partnerId, button.dataset.needSummary)
+  })
+}
+
+function pilotGoalProgress(current, goal, formatter) {
+  const value = Number(current) || 0
+  const target = Number(goal) || 0
+  if (target <= 0) return '<p class="pilot-goal-empty">Defina uma meta maior que zero para acompanhar o progresso.</p>'
+  const progress = Math.min(value, target)
+  const percentage = Math.min(Math.round(value / target * 100), 100)
+  return `<div class="pilot-goal-progress"><div><span>${formatter(value)} de ${formatter(target)}</span><b>${percentage}%</b></div><progress value="${progress}" max="${target}" aria-label="Progresso da meta: ${percentage}%"></progress></div>`
+}
+
+function pilotDashboardContent() {
+  const monthLabel = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' }).format(new Date())
+  const canEdit = ['owner', 'admin'].includes(state.role)
+  if (!state.pilotSchemaReady) {
+    return `<section class="pilot-panel"><div class="panel-heading"><div><h2>Operação Piloto · Garanhuns/PE</h2><p>Indicadores comerciais, da rede, dos espaços e das finanças.</p></div></div><div class="pilot-setup"><b>Painel piloto aguardando ativação</b><p>Aplique a migration <code>20261218194000_partner_matching_pilot_dashboard.sql</code> no Supabase para carregar indicadores e habilitar metas mensais.</p></div></section>`
+  }
+  const metrics = state.pilotMetrics
+  const goals = state.pilotGoals
+  const goalFieldsDisabled = canEdit ? '' : 'disabled'
+  return `<section class="pilot-panel"><div class="panel-heading"><div><h2>Operação Piloto · Garanhuns/PE</h2><p>Indicadores consolidados de ${esc(monthLabel)}.</p></div><span class="pilot-month-badge">${esc(monthLabel)}</span></div>
+    <div class="pilot-groups">
+      <section class="pilot-group"><h3>Funil Comercial</h3><div class="pilot-kpis"><article><span>Leads captados no mês</span><strong>${Number(metrics.leads_captured || 0)}</strong></article><article><span>Oportunidades abertas</span><strong>${Number(metrics.open_opportunities || 0)}</strong></article><article><span>Conversão dos leads do mês</span><strong>${metrics.leads_captured ? `${(Number(metrics.leads_converted || 0) / Number(metrics.leads_captured) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%` : '0%'}</strong><small>${Number(metrics.leads_converted || 0)} de ${Number(metrics.leads_captured || 0)} leads convertidos</small></article></div></section>
+      <section class="pilot-group"><h3>Ecossistema &amp; Cooperativa</h3><div class="pilot-kpis"><article><span>Pedidos enviados no mês</span><strong>${Number(metrics.partner_requests_sent || 0)}</strong></article><article><span>Pedidos recebidos no mês</span><strong>${Number(metrics.partner_requests_received || 0)}</strong></article><article><span>Pedidos concluídos no mês</span><strong>${Number(metrics.partner_requests_completed || 0)}</strong></article></div></section>
+      <section class="pilot-group"><h3>Ocupação de Espaços Físicos</h3><div class="pilot-kpis"><article><span>Reservas confirmadas no mês</span><strong>${Number(metrics.confirmed_reservations || 0)}</strong><small>Salas, mesas privativas e estúdio</small></article></div></section>
+      <section class="pilot-group"><h3>Saúde Financeira do Piloto</h3><div class="pilot-kpis"><article><span>Receita prevista</span><strong>${money(metrics.receivables_forecast)}</strong><small>Contas a receber com vencimento neste mês</small></article><article><span>Receita recebida</span><strong>${money(metrics.receivables_received)}</strong><small>Baixas registradas neste mês</small></article><article><span>Despesas registradas</span><strong>${money(metrics.payables_registered)}</strong><small>Contas cadastradas neste mês</small></article></div></section>
+    </div>
+    <section class="pilot-goals"><div class="pilot-goals-heading"><div><h3>Metas Mensais do Piloto</h3><p>O progresso é atualizado com os dados registrados no sistema.</p></div>${canEdit ? '<span>Edite as metas abaixo</span>' : '<span>Somente proprietários e administradores editam</span>'}</div><div id="pilot-goals-notice" class="notice" hidden></div>
+      <div class="pilot-goal-bars"><article><b>Novos clientes ERP/BPO</b><small>Referência: oportunidades ganhas no mês</small>${pilotGoalProgress(metrics.new_clients_won, goals.new_client_goal, (value) => String(value))}</article><article><b>Parceiros ativos na rede</b><small>Perfis publicados de outras organizações</small>${pilotGoalProgress(metrics.active_partners, goals.active_partner_goal, (value) => String(value))}</article><article><b>Receita mensal</b><small>Contas a receber baixadas no mês</small>${pilotGoalProgress(metrics.receivables_received, goals.monthly_revenue_goal, money)}</article></div>
+      <form id="pilot-goals-form" class="pilot-goals-form"><label>Meta de novos clientes ERP/BPO<input name="new_client_goal" type="number" min="0" max="100000" step="1" required value="${Number(goals.new_client_goal)}" ${goalFieldsDisabled}></label><label>Meta de parceiros ativos<input name="active_partner_goal" type="number" min="0" max="100000" step="1" required value="${Number(goals.active_partner_goal)}" ${goalFieldsDisabled}></label><label>Meta de receita mensal (R$)<input name="monthly_revenue_goal" type="number" min="0" max="999999999" step="0.01" required value="${Number(goals.monthly_revenue_goal)}" ${goalFieldsDisabled}></label><button class="button outline" type="submit" ${canEdit ? '' : 'disabled'}>Salvar metas</button></form>
+      <p class="pilot-goals-note">Metas iniciais sugeridas: 5 clientes, 10 parceiros e R$ 10.000. Ajuste-as conforme o planejamento da operação.</p>
+    </section>
+  </section>`
+}
+
+function setupPilotDashboardInteractions() {
+  document.querySelector('#pilot-goals-form')?.addEventListener('submit', savePilotGoals)
+}
+
+async function savePilotGoals(event) {
+  event.preventDefault()
+  if (!['owner', 'admin'].includes(state.role)) return message('Somente proprietários e administradores podem alterar as metas do piloto.')
+
+  const form = new FormData(event.currentTarget)
+  const newClientGoal = Number(form.get('new_client_goal'))
+  const activePartnerGoal = Number(form.get('active_partner_goal'))
+  const monthlyRevenueGoal = Number(form.get('monthly_revenue_goal'))
+  if (!Number.isInteger(newClientGoal) || newClientGoal < 0 || newClientGoal > 100000
+    || !Number.isInteger(activePartnerGoal) || activePartnerGoal < 0 || activePartnerGoal > 100000
+    || !Number.isFinite(monthlyRevenueGoal) || monthlyRevenueGoal < 0 || monthlyRevenueGoal > 999999999) {
+    return setPilotGoalsNotice('Confira as metas: quantidades inteiras entre 0 e 100.000 e receita entre R$ 0 e R$ 999.999.999.')
+  }
+
+  const button = event.currentTarget.querySelector('[type="submit"]')
+  button.disabled = true
+  try {
+    const { error } = await supabase.from('organization_pilot_goals').upsert({
+      organization_id: state.orgId,
+      new_client_goal: newClientGoal,
+      active_partner_goal: activePartnerGoal,
+      monthly_revenue_goal: monthlyRevenueGoal,
+      updated_by: state.session.user.id,
+    }, { onConflict: 'organization_id' })
+    if (error) return setPilotGoalsNotice(dbError(error))
+
+    await loadPilotDashboard()
+    if (!state.pilotSchemaReady) return setPilotGoalsNotice('A migration do Painel Piloto ainda não está ativa no Supabase.')
+    renderWorkspace()
+    message('Metas mensais do piloto atualizadas.', 'success')
+  } catch (error) {
+    setPilotGoalsNotice(dbError(error))
+  } finally {
+    if (button.isConnected) button.disabled = false
+  }
+}
+
+function setPilotGoalsNotice(text) {
+  const notice = document.querySelector('#pilot-goals-notice')
+  if (!notice) return message(text)
+  notice.textContent = text
+  notice.dataset.type = 'error'
+  notice.hidden = false
 }
 
 function partnerCard(partner, canRequest) {
   const organization = partner.organizations || {}
   const segmentName = segmentLabel(organization)
-  return `<article class="partner-card"><div class="partner-card-top"><div class="partner-avatar">${esc((partner.public_name || organization.display_name || '?')[0].toUpperCase())}</div><span>${esc(segmentName)}</span></div><h3>${esc(partner.public_name || organization.display_name || 'Parceiro')}</h3><p>${esc(partner.summary || 'Serviços disponíveis para organizações do ecossistema.')}</p>${partner.categories?.length ? `<div class="partner-tags">${partner.categories.map((item) => `<span>${esc(item)}</span>`).join('')}</div>` : ''}${partner.service_regions?.length ? `<small>Atende: ${esc(partner.service_regions.join(', '))}</small>` : ''}${partner.public_contact ? `<small>Contato: ${esc(partner.public_contact)}</small>` : ''}<button class="button outline request-partner" data-id="${partner.organization_id}" ${canRequest ? '' : 'disabled'}>Solicitar serviço</button></article>`
+  return `<article class="partner-card"><div class="partner-card-top"><div class="partner-avatar">${esc((partner.public_name || organization.display_name || '?')[0].toUpperCase())}</div><span>${esc(segmentName)}</span></div><h3>${esc(partner.public_name || organization.display_name || 'Parceiro')}</h3><p>${esc(partner.summary || 'Serviços disponíveis para organizações do ecossistema.')}</p>${partner.city && partner.state ? `<small>Sede: ${esc(partner.city)}/${esc(partner.state)}</small>` : ''}${partner.categories?.length ? `<div class="partner-tags">${partner.categories.map((item) => `<span>${esc(item)}</span>`).join('')}</div>` : ''}${partner.service_regions?.length ? `<small>Atende: ${esc(partner.service_regions.join(', '))}</small>` : ''}${partner.public_contact ? `<small>Contato: ${esc(partner.public_contact)}</small>` : ''}<button class="button outline request-partner" data-id="${partner.organization_id}" ${canRequest ? '' : 'disabled'}>Solicitar serviço</button></article>`
 }
 function receivableCard(item) {
   const contact = item.contacts?.company_name || item.contacts?.display_name || item.opportunities?.title || 'Sem contato vinculado'
@@ -950,6 +1248,8 @@ function openPartnerProfileDialog() {
   form.elements.summary.value = profile?.summary || ''
   form.elements.categories.value = profile?.categories?.join(', ') || ''
   form.elements.service_regions.value = profile?.service_regions?.join(', ') || ''
+  form.elements.city.value = profile?.city || (profile && state.partnerLocationSchemaReady ? '' : 'Garanhuns')
+  form.elements.state.value = profile?.state || (profile && state.partnerLocationSchemaReady ? '' : 'PE')
   form.elements.public_contact.value = profile?.public_contact || ''
   form.elements.status.value = profile?.status || 'draft'
   document.querySelector('#partner-profile-notice').hidden = true
@@ -960,12 +1260,19 @@ async function savePartnerProfile(event) {
   event.preventDefault()
   const form = new FormData(event.currentTarget)
   const splitList = (value) => String(value || '').split(',').map((item) => item.trim()).filter(Boolean).slice(0, 20)
+  const city = String(form.get('city') || '').trim()
+  const stateCode = String(form.get('state') || '').trim().toUpperCase()
   const payload = { public_name: String(form.get('public_name') || '').trim(), summary: String(form.get('summary') || '').trim() || null, categories: splitList(form.get('categories')), service_regions: splitList(form.get('service_regions')), public_contact: String(form.get('public_contact') || '').trim() || null, status: form.get('status') }
+  const canSaveLocation = state.partnerLocationSchemaReady
+  if (canSaveLocation && (city.length < 2 || city.length > 100)) return setPartnerProfileMessage('Informe a cidade da organização (2 a 100 caracteres).')
+  if (canSaveLocation && !/^[A-Z]{2}$/.test(stateCode)) return setPartnerProfileMessage('Informe uma UF válida com duas letras.')
+  if (canSaveLocation) Object.assign(payload, { city, state: stateCode })
   const result = state.ownPartnerProfile
     ? await supabase.from('partner_profiles').update(payload).eq('organization_id', state.orgId)
     : await supabase.from('partner_profiles').insert({ ...payload, organization_id: state.orgId })
   if (result.error) return setPartnerProfileMessage(dbError(result.error))
   closePartnerProfileDialog(); await refreshWorkspace()
+  if (!canSaveLocation) message('Perfil salvo. Para gravar a sede e usá-la no matching local, aplique a migration do Painel Piloto.', 'error')
 }
 function setPartnerProfileMessage(text) { const box = document.querySelector('#partner-profile-notice'); box.textContent = text; box.dataset.type = 'error'; box.hidden = false }
 function openPartnerRequestDialog(organizationId, needSummary = '', leadId = '') {
@@ -1324,7 +1631,7 @@ function leadCard(lead, canCreate) {
     <small>Responsável: ${esc(lead.assigned_to ? memberDisplayName(lead.assigned_to) : 'Sem responsável')} · Captado em ${date(lead.created_at)}</small></div>
     <div class="lead-card-controls">${terminal ? `<span class="result-badge ${lead.status === 'converted' ? 'won' : ''}">${esc(statusLabel)}</span>` : `<label>Status<select class="lead-status-select" data-id="${esc(lead.id)}" ${canCreate ? '' : 'disabled'}>${statusOptions}</select></label>`}
     <label>Temperatura<select class="lead-temperature-select" data-id="${esc(lead.id)}" ${canCreate ? '' : 'disabled'}>${temperatureOptions}</select></label></div>
-    <div class="lead-card-actions"><button type="button" class="button outline lead-action" data-action="whatsapp" data-id="${esc(lead.id)}" ${lead.phone ? '' : 'disabled'}>WhatsApp / roteiros</button><button type="button" class="button outline lead-action" data-action="forward" data-id="${esc(lead.id)}" ${!canCreate || terminal || lead.status === 'discarded' || !state.partners.length ? 'disabled' : ''}>Encaminhar para parceiro</button><button type="button" class="button primary lead-action" data-action="convert" data-id="${esc(lead.id)}" ${!canCreate || terminal || lead.status === 'discarded' ? 'disabled' : ''}>Converter em Oportunidade</button></div>
+    <div class="lead-card-actions"><button type="button" class="button outline lead-action" data-action="whatsapp" data-id="${esc(lead.id)}" ${lead.phone ? '' : 'disabled'}>WhatsApp / roteiros</button><button type="button" class="button outline lead-action" data-action="match" data-id="${esc(lead.id)}">Parceiros recomendados</button><button type="button" class="button outline lead-action" data-action="forward" data-id="${esc(lead.id)}" ${!canCreate || terminal || lead.status === 'discarded' || !state.partners.length ? 'disabled' : ''}>Encaminhar para parceiro</button><button type="button" class="button primary lead-action" data-action="convert" data-id="${esc(lead.id)}" ${!canCreate || terminal || lead.status === 'discarded' ? 'disabled' : ''}>Converter em Oportunidade</button></div>
   </article>`
 }
 function publicLeadCaptureLink(source) {
@@ -1578,6 +1885,10 @@ function leadDialogsContent() {
   <dialog id="lead-convert-dialog"><form id="lead-convert-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CRM · CONVERSÃO DE LEAD</p><h2>Converter em oportunidade</h2></div><button type="button" class="icon-button" data-close-dialog="lead-convert-dialog" aria-label="Fechar">×</button></div><div id="lead-convert-notice" class="notice" hidden></div><input name="lead_id" type="hidden"><label>Título da oportunidade<input name="opportunity_title" required minlength="2" maxlength="180"></label><label class="consent-field"><input name="contact_consent_confirmed" type="checkbox" required>Confirmo que a pessoa autorizou o registro dos dados como contato e o acompanhamento comercial no CRM.</label><p class="tiny muted">A confirmação grava a data do consentimento no contato. Sem autorização confirmada, os dados não serão convertidos.</p><div class="dialog-actions"><button type="button" class="button quiet" data-close-dialog="lead-convert-dialog">Cancelar</button><button class="button primary" type="submit">Criar contato e oportunidade</button></div></form></dialog>
   <dialog id="lead-whatsapp-dialog"><form id="lead-whatsapp-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">ABORDAGEM · WHATSAPP</p><h2>Roteiro de atendimento</h2></div><button type="button" class="icon-button" data-close-dialog="lead-whatsapp-dialog" aria-label="Fechar">×</button></div><div id="lead-whatsapp-notice" class="notice" hidden></div><input name="lead_id" type="hidden"><input name="phone" type="hidden"><label>Escolha um roteiro<select name="script" id="lead-whatsapp-script">${leadMessageScripts.map(([key, label]) => `<option value="${key}">${esc(label)}</option>`).join('')}</select></label><label>Mensagem editável<textarea name="message" rows="6" maxlength="1000" required></textarea></label><p class="tiny muted">O link abre o WhatsApp, mas não envia a mensagem. Depois de enviar, volte aqui e confirme para atualizar o checklist diário.</p><div class="dialog-actions whatsapp-dialog-actions"><button type="button" class="button quiet" data-close-dialog="lead-whatsapp-dialog">Fechar</button><a id="lead-whatsapp-open" class="button primary" href="#" target="_blank" rel="noopener noreferrer">Abrir WhatsApp</a><button type="button" class="button outline" name="mark_sent" disabled>Marcar como enviada</button></div></form></dialog>`
 }
+function leadMatchingDialogContent() {
+  return `<dialog id="lead-match-dialog"><div class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">REDE · MATCHING INTELIGENTE</p><h2 id="lead-match-title">Parceiros recomendados</h2><p id="lead-match-intro" class="muted"></p></div><button type="button" class="icon-button" data-close-dialog="lead-match-dialog" aria-label="Fechar">×</button></div><div id="lead-match-results"></div><div class="dialog-actions"><button type="button" class="button quiet" data-close-dialog="lead-match-dialog">Fechar</button></div></div></dialog>`
+}
+
 function canManageLeads() {
   return ['owner', 'admin', 'member'].includes(state.role)
 }
@@ -1917,13 +2228,23 @@ async function convertLead(event) {
   applyWorkspaceView('opportunities', { pushHistory: true })
   message('Lead convertido; o contato e a oportunidade foram criados no funil.', 'success')
 }
-function openLeadForwardDialog(leadId) {
+function openLeadMatchDialog(leadId) {
+  const lead = state.leads.find((item) => item.id === leadId)
+  if (!lead) return
+  const matches = recommendedPartners(lead.segment, lead.custom_segment, lead.city, lead.state)
+  document.querySelector('#lead-match-title').textContent = `Parceiros para ${lead.name}`
+  document.querySelector('#lead-match-intro').textContent = `${leadSegmentLabel(lead)} · ${lead.city}, ${lead.state}. O resumo da necessidade será preenchido no pedido; revise e autorize o compartilhamento antes de enviar.`
+  document.querySelector('#lead-match-results').innerHTML = partnerRecommendationCards(matches, canManageLeads(), lead)
+  document.querySelector('#lead-match-dialog').showModal()
+}
+
+function openLeadForwardDialog(leadId, partnerOrganizationId = '') {
   if (!canManageLeads()) return message('Sua conta não tem permissão para encaminhar leads.')
   const lead = state.leads.find((item) => item.id === leadId)
   if (!lead || ['forwarded','converted','discarded'].includes(lead.status)) return
   if (!state.partners.length) return message('Não há perfis de parceiros publicados para encaminhar este lead.')
-  const summary = `Demanda comercial no segmento ${leadSegmentLabel(lead)} em ${lead.city}/${lead.state}.`
-  openPartnerRequestDialog('', summary, lead.id)
+  const bestMatch = recommendedPartners(lead.segment, lead.custom_segment, lead.city, lead.state)[0]?.partner.organization_id
+  openPartnerRequestDialog(partnerOrganizationId || bestMatch || '', leadPartnerNeed(lead), lead.id)
 }
 async function saveOpportunity(event) {
   event.preventDefault()
@@ -1960,14 +2281,14 @@ function dbError(error) {
   return error.message || 'Não foi possível concluir a operação.'
 }
 async function refreshWorkspace() {
-  try { await loadOrganizations(); await loadPublicLeadSlug(); await loadMembers(); await loadOpportunities(); await loadTasks(); await loadContacts(); await loadLeads(); await loadLeadDailyActivity(); await loadReceivables(); await loadPayables(); await loadServiceCatalog(); await loadPartnerNetwork(); await loadReservations(); renderWorkspace() }
+  try { await loadOrganizations(); await loadPublicLeadSlug(); await loadMembers(); await loadOpportunities(); await loadTasks(); await loadContacts(); await loadLeads(); await loadLeadDailyActivity(); await loadReceivables(); await loadPayables(); await loadServiceCatalog(); await loadPartnerNetwork(); await loadReservations(); await loadPilotDashboard(); renderWorkspace() }
   catch (error) { app.querySelector('#notice')?.removeAttribute('hidden'); message(dbError(error)) }
 }
 async function loadWorkspace() {
   try {
     await loadOrganizations()
     if (!state.orgs.length) return renderEmptyOrg()
-    await loadPublicLeadSlug(); await loadMembers(); await loadOpportunities(); await loadTasks(); await loadContacts(); await loadLeads(); await loadLeadDailyActivity(); await loadReceivables(); await loadPayables(); await loadServiceCatalog(); await loadPartnerNetwork(); await loadReservations(); renderWorkspace()
+    await loadPublicLeadSlug(); await loadMembers(); await loadOpportunities(); await loadTasks(); await loadContacts(); await loadLeads(); await loadLeadDailyActivity(); await loadReceivables(); await loadPayables(); await loadServiceCatalog(); await loadPartnerNetwork(); await loadReservations(); await loadPilotDashboard(); renderWorkspace()
   } catch (error) {
     renderAuth(); message(dbError(error))
   }
