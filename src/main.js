@@ -3,10 +3,14 @@ import './style.css'
 
 const env = import.meta.env
 const configured = Boolean(env.VITE_SUPABASE_URL && env.VITE_SUPABASE_PUBLISHABLE_KEY)
+const isPublicLeadRoute = new URLSearchParams(location.search).has('captacao')
 const supabase = configured
-  ? createClient(env.VITE_SUPABASE_URL, env.VITE_SUPABASE_PUBLISHABLE_KEY)
+  ? createClient(env.VITE_SUPABASE_URL, env.VITE_SUPABASE_PUBLISHABLE_KEY, isPublicLeadRoute
+    ? { auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false } }
+    : undefined)
   : null
 const app = document.querySelector('#app')
+let publicCaptureSlug = ''
 const segments = [
   ['services', 'Serviços e consultoria'], ['clinic', 'Clínica'], ['legal', 'Advocacia'],
   ['accounting', 'Contabilidade'], ['retail', 'Comércio'], ['solar', 'Energia solar'],
@@ -28,6 +32,14 @@ const leadStatuses = [
   ['forwarded', 'Encaminhado para parceiro'], ['converted', 'Convertido em oportunidade'],
   ['discarded', 'Descartado'],
 ]
+const publicLeadSources = leadSources.filter(([key]) => key !== 'bpo_outreach')
+const leadMessageScripts = [
+  ['first_contact', '1º contato / apresentação O Escritório'],
+  ['coffee_invite', 'Convite para café / conhecer o coworking'],
+  ['proposal_followup', 'Follow-up de proposta'],
+  ['after_sales', 'Pós-venda / indicação de parceiro'],
+]
+const dailyBpoGoals = { lead_created: 10, whatsapp_sent: 15, followup_completed: 5 }
 const stages = [
   ['lead_received', 'Novos leads'], ['contacted', 'Em contato'], ['qualified', 'Qualificados'],
   ['proposal_sent', 'Proposta enviada'], ['negotiation', 'Negociação'],
@@ -72,7 +84,7 @@ const opportunityFieldsBySegment = {
   music: [['performance_type','Formato da apresentação'],['event_date','Data do evento','date'],['event_city','Cidade do evento'],['audience_size','Público estimado'],['event_structure','Estrutura necessária']],
   other: [['need_category','Produto ou serviço solicitado'],['delivery_format','Formato de atendimento'],['target_date','Prazo desejado','date']],
 }
-let state = { session: null, orgs: [], orgId: '', opportunities: [], tasks: [], contacts: [], contactPrivacySchemaReady: false, leads: [], leadsSchemaReady: true, leadFilters: { search: '', segment: '', source: '', temperature: '', status: '' }, receivables: [], payables: [], receivablesSchemaReady: true, payablesSchemaReady: true, members: [], invitationCode: '', services: [], publicServices: [], editingServiceId: '', partners: [], ownPartnerProfile: null, partnerRequests: [], bookableResources: [], reservations: [], reservationSchemaReady: true, role: '', busy: false, editingContactId: '', activeView: 'overview' }
+let state = { session: null, orgs: [], orgId: '', publicLeadSlug: '', publicLeadSlugSchemaReady: false, dailyLeadActivity: { lead_created: 0, whatsapp_sent: 0, followup_completed: 0 }, dailyLeadActivitySchemaReady: false, opportunities: [], tasks: [], contacts: [], contactPrivacySchemaReady: false, leads: [], leadsSchemaReady: true, leadFilters: { search: '', segment: '', source: '', temperature: '', status: '' }, receivables: [], payables: [], receivablesSchemaReady: true, payablesSchemaReady: true, members: [], invitationCode: '', services: [], publicServices: [], editingServiceId: '', partners: [], ownPartnerProfile: null, partnerRequests: [], bookableResources: [], reservations: [], reservationSchemaReady: true, role: '', busy: false, editingContactId: '', activeView: 'overview' }
 
 const workspaceViews = {
   overview: { hash: '#overview', label: 'Visão geral', eyebrow: 'PAINEL DE OPERAÇÃO' },
@@ -173,6 +185,93 @@ function renderSetup() {
     </main>`
 }
 
+function renderPublicLeadCapture(slug) {
+  publicCaptureSlug = slug
+  const requestedSource = new URLSearchParams(location.search).get('origem')
+  const selectedSource = publicLeadSources.some(([key]) => key === requestedSource) ? requestedSource : 'website_form'
+  app.innerHTML = `
+    <main class="public-capture-page">
+      <div class="public-capture-shell">
+        <header class="public-capture-brand"><div class="brand-mark">oe</div><div><b>O Escritório</b><span>GARANHUNS · PERNAMBUCO</span></div></header>
+        <section class="public-capture-card">
+          <p class="eyebrow">FALE COM A NOSSA EQUIPE</p>
+          <h1>Conte como podemos ajudar seu negócio.</h1>
+          <p class="public-capture-intro">Preencha o formulário e nossa equipe entrará em contato para entender sua necessidade.</p>
+          <div id="public-lead-notice" class="notice" hidden></div>
+          <form id="public-lead-form" class="public-capture-form">
+            <div class="form-row"><label>Nome completo<input name="name" required minlength="2" maxlength="160" autocomplete="name" placeholder="Seu nome"></label><label>Empresa (opcional)<input name="company_name" maxlength="160" autocomplete="organization" placeholder="Nome da empresa"></label></div>
+            <div class="form-row"><label>WhatsApp<input name="phone" type="tel" required maxlength="40" autocomplete="tel" placeholder="(87) 99999-9999"></label><label>E-mail (opcional)<input name="email" type="email" maxlength="254" autocomplete="email" placeholder="voce@empresa.com"></label></div>
+            <div class="form-row"><label>Cidade<input name="city" required maxlength="100" value="Garanhuns" autocomplete="address-level2"></label><label>UF<input name="state" required minlength="2" maxlength="2" value="PE" autocomplete="address-level1"></label></div>
+            <div class="form-row"><label>Segmento<select name="segment" id="public-lead-segment" required>${segments.map(([key, label]) => `<option value="${esc(key)}">${esc(label)}</option>`).join('')}</select></label><label>Como conheceu O Escritório?<select name="source">${publicLeadSources.map(([key, label]) => `<option value="${esc(key)}" ${key === selectedSource ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select></label></div>
+            <label id="public-lead-custom-segment-field" hidden>Qual é o seu segmento?<input name="custom_segment" maxlength="80" placeholder="Descreva o segmento"></label>
+            <label>Qual é sua necessidade principal?<textarea name="need" required minlength="5" maxlength="2000" rows="4" placeholder="Descreva brevemente como podemos ajudar"></textarea></label>
+            <p class="public-capture-privacy-note">Não envie documentos nem informações pessoais sensíveis; descreva somente o necessário para entendermos sua solicitação.</p>
+            <label class="public-consent-field"><input name="consent" type="checkbox" required><span>Autorizo O Escritório a usar estes dados para responder a esta solicitação e entrar em contato sobre a necessidade informada.</span></label>
+            <button type="submit" class="button primary">Enviar solicitação</button>
+          </form>
+          <div id="public-lead-success" class="public-lead-success" hidden><span>✓</span><h2>Solicitação recebida</h2><p>Obrigado pelo contato. Nossa equipe retornará pelo WhatsApp informado.</p></div>
+        </section>
+        <footer class="public-capture-footer">O Escritório · Gestão, relacionamento e oportunidades conectados.</footer>
+      </div>
+    </main>`
+  document.querySelector('#public-lead-form').elements.segment.addEventListener('change', updatePublicLeadCustomSegmentField)
+  document.querySelector('#public-lead-form').addEventListener('submit', submitPublicLead)
+}
+
+function updatePublicLeadCustomSegmentField() {
+  const form = document.querySelector('#public-lead-form')
+  const field = document.querySelector('#public-lead-custom-segment-field')
+  const input = form.elements.custom_segment
+  const isCustom = form.elements.segment.value === 'other'
+  field.hidden = !isCustom
+  input.required = isCustom
+}
+
+async function submitPublicLead(event) {
+  event.preventDefault()
+  const form = event.currentTarget
+  const values = new FormData(form)
+  const segment = String(values.get('segment') || '')
+  const customSegment = String(values.get('custom_segment') || '').trim()
+  const source = String(values.get('source') || '')
+  if (!segments.some(([key]) => key === segment)) return setLeadNotice('public-lead-notice', 'Selecione um segmento válido.')
+  if (segment === 'other' && (customSegment.length < 2 || customSegment.length > 80)) return setLeadNotice('public-lead-notice', 'Informe o nome do segmento personalizado (2 a 80 caracteres).')
+  if (!publicLeadSources.some(([key]) => key === source)) return setLeadNotice('public-lead-notice', 'Selecione uma origem válida.')
+  if (values.get('consent') !== 'on') return setLeadNotice('public-lead-notice', 'É necessário autorizar o uso dos dados para enviar a solicitação.')
+
+  const button = form.querySelector('[type="submit"]')
+  button.disabled = true
+  try {
+    const { error } = await supabase.rpc('submit_public_lead', {
+      p_slug: publicCaptureSlug,
+      p_name: String(values.get('name') || '').trim(),
+      p_company_name: String(values.get('company_name') || '').trim() || null,
+      p_phone: String(values.get('phone') || '').trim(),
+      p_email: String(values.get('email') || '').trim().toLowerCase() || null,
+      p_city: String(values.get('city') || '').trim(),
+      p_state: String(values.get('state') || '').trim().toUpperCase(),
+      p_segment: segment,
+      p_custom_segment: segment === 'other' ? customSegment : null,
+      p_source: source,
+      p_need: String(values.get('need') || '').trim(),
+      p_consent: true,
+    })
+    if (error) {
+      const errorText = error.code === 'PGRST202'
+        ? 'A captação pública ainda não está ativada. A organização precisa aplicar a migration do formulário público.'
+        : error.message || 'Não foi possível enviar a solicitação.'
+      return setLeadNotice('public-lead-notice', errorText)
+    }
+    form.hidden = true
+    document.querySelector('#public-lead-success').hidden = false
+    setLeadNotice('public-lead-notice', '')
+  } catch (error) {
+    setLeadNotice('public-lead-notice', error.message || 'Não foi possível enviar a solicitação. Tente novamente.')
+  } finally {
+    button.disabled = false
+  }
+}
+
 function renderAuth() {
   app.innerHTML = `
     <main class="auth-layout">
@@ -253,6 +352,17 @@ async function loadOrganizations() {
   state.orgs = (data || []).filter((row) => row.organizations).map((row) => ({ ...row.organizations, role: row.role }))
   if (!state.orgId || !state.orgs.some((org) => org.id === state.orgId)) state.orgId = state.orgs[0]?.id || ''
   state.role = state.orgs.find((org) => org.id === state.orgId)?.role || ''
+}
+async function loadPublicLeadSlug() {
+  state.publicLeadSlug = ''
+  state.publicLeadSlugSchemaReady = false
+  if (!state.orgId) return
+  const { data, error } = await supabase.from('organizations')
+    .select('public_lead_slug').eq('id', state.orgId).maybeSingle()
+  if (error && ['42703', 'PGRST204'].includes(error.code)) return
+  if (error) throw error
+  state.publicLeadSlug = data?.public_lead_slug || ''
+  state.publicLeadSlugSchemaReady = /^[0-9a-f]{32}$/.test(state.publicLeadSlug)
 }
 async function loadMembers() {
   if (!state.orgId) return
@@ -370,6 +480,29 @@ async function loadLeads() {
   }
   state.leads = rows
   state.leadsSchemaReady = true
+}
+async function loadLeadDailyActivity() {
+  state.dailyLeadActivity = { lead_created: 0, whatsapp_sent: 0, followup_completed: 0 }
+  state.dailyLeadActivitySchemaReady = false
+  if (!state.orgId) return
+
+  const start = new Date()
+  start.setHours(0, 0, 0, 0)
+  const end = new Date(start)
+  end.setDate(end.getDate() + 1)
+  const types = Object.keys(dailyBpoGoals)
+  const results = await Promise.all(types.map((activityType) => supabase.from('lead_activity_events')
+    .select('id', { count: 'exact', head: true })
+    .eq('organization_id', state.orgId)
+    .eq('activity_type', activityType)
+    .gte('created_at', start.toISOString())
+    .lt('created_at', end.toISOString())))
+  const missing = results.find(({ error }) => error && ['42P01', 'PGRST205'].includes(error.code))
+  if (missing) return
+  const failure = results.find(({ error }) => error)
+  if (failure?.error) throw failure.error
+  state.dailyLeadActivity = Object.fromEntries(types.map((type, index) => [type, results[index].count || 0]))
+  state.dailyLeadActivitySchemaReady = true
 }
 async function loadServiceCatalog() {
   if (!state.orgId) return
@@ -617,10 +750,24 @@ function setupLeadInteractions(canCreate) {
   document.querySelector('#lead-import-form').addEventListener('submit', importLeads)
   document.querySelector('#lead-import-form').elements.rows.addEventListener('input', updateLeadImportPreview)
   document.querySelector('#lead-convert-form').addEventListener('submit', convertLead)
-  document.querySelector('#lead-whatsapp-form').addEventListener('submit', (event) => event.preventDefault())
-  document.querySelector('#lead-whatsapp-form').elements.message.addEventListener('input', updateLeadWhatsAppLink)
+  const whatsappForm = document.querySelector('#lead-whatsapp-form')
+  whatsappForm.addEventListener('submit', (event) => event.preventDefault())
+  whatsappForm.elements.script.addEventListener('change', updateLeadWhatsAppScript)
+  whatsappForm.elements.message.addEventListener('input', updateLeadWhatsAppLink)
+  whatsappForm.elements.mark_sent.addEventListener('click', markLeadWhatsAppSent)
   document.querySelector('#lead-whatsapp-open').addEventListener('click', (event) => {
-    if (event.currentTarget.dataset.ready !== 'true') event.preventDefault()
+    if (event.currentTarget.dataset.ready !== 'true') {
+      event.preventDefault()
+      return
+    }
+    if (canManageLeads()) {
+      whatsappForm.elements.mark_sent.disabled = false
+      const lead = state.leads.find((item) => item.id === whatsappForm.elements.lead_id.value)
+      if (lead) void recordLeadWhatsAppApproach(lead)
+    }
+  })
+  document.querySelectorAll('.copy-public-lead-link').forEach((button) => {
+    button.addEventListener('click', copyPublicLeadLink)
   })
 
   const search = document.querySelector('#lead-filter-search')
@@ -1177,8 +1324,58 @@ function leadCard(lead, canCreate) {
     <small>Responsável: ${esc(lead.assigned_to ? memberDisplayName(lead.assigned_to) : 'Sem responsável')} · Captado em ${date(lead.created_at)}</small></div>
     <div class="lead-card-controls">${terminal ? `<span class="result-badge ${lead.status === 'converted' ? 'won' : ''}">${esc(statusLabel)}</span>` : `<label>Status<select class="lead-status-select" data-id="${esc(lead.id)}" ${canCreate ? '' : 'disabled'}>${statusOptions}</select></label>`}
     <label>Temperatura<select class="lead-temperature-select" data-id="${esc(lead.id)}" ${canCreate ? '' : 'disabled'}>${temperatureOptions}</select></label></div>
-    <div class="lead-card-actions"><button type="button" class="button outline lead-action" data-action="whatsapp" data-id="${esc(lead.id)}" ${lead.phone ? '' : 'disabled'}>WhatsApp</button><button type="button" class="button outline lead-action" data-action="forward" data-id="${esc(lead.id)}" ${!canCreate || terminal || lead.status === 'discarded' || !state.partners.length ? 'disabled' : ''}>Encaminhar para parceiro</button><button type="button" class="button primary lead-action" data-action="convert" data-id="${esc(lead.id)}" ${!canCreate || terminal || lead.status === 'discarded' ? 'disabled' : ''}>Converter em Oportunidade</button></div>
+    <div class="lead-card-actions"><button type="button" class="button outline lead-action" data-action="whatsapp" data-id="${esc(lead.id)}" ${lead.phone ? '' : 'disabled'}>WhatsApp / roteiros</button><button type="button" class="button outline lead-action" data-action="forward" data-id="${esc(lead.id)}" ${!canCreate || terminal || lead.status === 'discarded' || !state.partners.length ? 'disabled' : ''}>Encaminhar para parceiro</button><button type="button" class="button primary lead-action" data-action="convert" data-id="${esc(lead.id)}" ${!canCreate || terminal || lead.status === 'discarded' ? 'disabled' : ''}>Converter em Oportunidade</button></div>
   </article>`
+}
+function publicLeadCaptureLink(source) {
+  if (!state.publicLeadSlugSchemaReady) return ''
+  const url = new URL(location.pathname, location.origin)
+  url.searchParams.set('captacao', state.publicLeadSlug)
+  url.searchParams.set('origem', source)
+  return url.href
+}
+function publicLeadLinkPanel() {
+  if (!state.publicLeadSlugSchemaReady) {
+    return `<section class="public-lead-links"><div><p class="eyebrow">LINK PÚBLICO</p><h3>Captação de leads</h3><p>Aplique a migration <code>20261218193000_public_lead_capture_bpo_tools.sql</code> para criar seu link individual e ativar o formulário público.</p></div></section>`
+  }
+  const instagramLink = publicLeadCaptureLink('instagram_traffic')
+  const coworkingLink = publicLeadCaptureLink('coworking_visit')
+  return `<section class="public-lead-links"><div class="public-lead-links-copy"><p class="eyebrow">LINK PÚBLICO</p><h3>Captação de Leads</h3><p>Compartilhe o formulário sem exigir login. A origem fica registrada automaticamente pelo link escolhido.</p><input id="public-lead-link-preview" type="url" readonly value="${esc(instagramLink)}" aria-label="Prévia do link público de captação"><div id="public-lead-link-notice" class="notice" hidden></div></div><div class="public-lead-link-actions"><button type="button" class="button outline copy-public-lead-link" data-source="instagram_traffic">Copiar link Instagram / WhatsApp</button><button type="button" class="button outline copy-public-lead-link" data-source="coworking_visit">Copiar link QR Code Cafeteria</button><a class="button quiet" href="${esc(instagramLink)}" target="_blank" rel="noopener noreferrer">Testar formulário</a><small>Use o segundo link para gerar ou atualizar o QR Code impresso na cafeteria.</small></div></section>`
+}
+async function copyPublicLeadLink(event) {
+  const source = event.currentTarget.dataset.source
+  const link = publicLeadCaptureLink(source)
+  const preview = document.querySelector('#public-lead-link-preview')
+  if (!link || !preview) return setLeadNotice('public-lead-link-notice', 'Aplique a migration do formulário público para gerar o link.')
+  preview.value = link
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(link)
+    } else {
+      preview.focus()
+      preview.select()
+      if (!document.execCommand('copy')) throw new Error('A cópia automática não está disponível.')
+    }
+    setLeadNotice('public-lead-link-notice', 'Link copiado. A origem escolhida será registrada nos novos leads.', 'success')
+  } catch {
+    preview.focus()
+    preview.select()
+    setLeadNotice('public-lead-link-notice', 'Não foi possível copiar automaticamente. O link está selecionado para você copiar.', 'error')
+  }
+}
+function dailyBpoChecklistContent() {
+  const items = [
+    ['lead_created', 'Novos leads cadastrados', dailyBpoGoals.lead_created],
+    ['whatsapp_sent', 'Abordagens enviadas', dailyBpoGoals.whatsapp_sent],
+    ['followup_completed', 'Follow-ups concluídos', dailyBpoGoals.followup_completed],
+  ]
+  const checklist = state.dailyLeadActivitySchemaReady
+    ? items.map(([key, label, goal]) => {
+      const count = state.dailyLeadActivity[key] || 0
+      return `<article class="lead-daily-item"><div><b>${label}</b><span>${count} de ${goal} hoje</span></div><progress value="${Math.min(count, goal)}" max="${goal}" aria-label="${label}: ${count} de ${goal}"></progress><strong class="${count >= goal ? 'complete' : ''}">${count >= goal ? 'Concluída' : 'Em andamento'}</strong></article>`
+    }).join('')
+    : '<p class="data-access-note">Aplique a migration de captação pública para ativar a contagem diária de leads, abordagens e follow-ups.</p>'
+  return `<section class="lead-daily-checklist"><div class="lead-daily-heading"><div><p class="eyebrow">ROTINA COMERCIAL</p><h3>Checklist Operacional Diário BPO</h3></div><span>${new Intl.DateTimeFormat('pt-BR', { dateStyle: 'medium' }).format(new Date())}</span></div><div class="lead-daily-items">${checklist}</div><p class="lead-daily-note">Metas sugeridas: 10 leads, 15 abordagens e 5 follow-ups por dia. O envio no WhatsApp é confirmado manualmente após a conversa ser aberta.</p></section>`
 }
 function leadsPanelContent(canCreate) {
   const total = state.leads.length
@@ -1192,6 +1389,7 @@ function leadsPanelContent(canCreate) {
   const count = (value) => state.leadsSchemaReady ? value : '—'
   return `<section class="leads-panel" id="leads">
     <div class="panel-heading"><div><h2>Prospecção de Leads</h2><p>Capte, organize e encaminhe oportunidades comerciais.</p></div><div class="lead-toolbar-actions"><button class="button outline" id="import-leads" ${!canCreate || !state.leadsSchemaReady ? 'disabled' : ''}>Importar lista / CSV</button><button class="button primary" id="new-lead" ${!canCreate || !state.leadsSchemaReady ? 'disabled' : ''}>＋ Novo lead</button></div></div>
+    ${publicLeadLinkPanel()}${dailyBpoChecklistContent()}
     <div class="lead-metrics"><article><span>Total de Leads Captados</span><strong>${count(total)}</strong></article><article><span>Leads Quentes / Qualificados</span><strong>${count(hotOrQualified)}</strong></article><article><span>Taxa de Conversão em Oportunidade</span><strong>${count(conversionRate)}</strong></article><article><span>Encaminhados para Parceiros</span><strong>${count(forwarded)}</strong></article></div>
     ${state.leadsSchemaReady ? `<div class="lead-filters"><input id="lead-filter-search" type="search" value="${esc(state.leadFilters.search)}" placeholder="Buscar nome, empresa, telefone ou e-mail" aria-label="Buscar leads"><select id="lead-filter-segment"><option value="">Todos os segmentos</option>${segments.map(([key,label]) => `<option value="${key}" ${state.leadFilters.segment === key ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select><select id="lead-filter-source"><option value="">Todas as origens</option>${leadSources.map(([key,label]) => `<option value="${key}" ${state.leadFilters.source === key ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select><select id="lead-filter-temperature"><option value="">Todas as temperaturas</option>${leadTemperatures.map(([key,label]) => `<option value="${key}" ${state.leadFilters.temperature === key ? 'selected' : ''}>${label}</option>`).join('')}</select><select id="lead-filter-status"><option value="">Todos os status</option>${leadStatuses.map(([key,label]) => `<option value="${key}" ${state.leadFilters.status === key ? 'selected' : ''}>${label}</option>`).join('')}</select><span id="lead-filter-count">${filteredLeads().length} lead(s)</span></div><div class="leads-list" id="leads-list">${list}</div>` : `<div class="leads-list">${list}</div>`}
     <p class="lead-privacy-note">Registre somente dados comerciais necessários. A autorização de registro no CRM é solicitada e registrada no momento da conversão; o resumo enviado ao parceiro exige autorização separada.</p>
@@ -1378,7 +1576,7 @@ function leadDialogsContent() {
   return `<dialog id="lead-dialog"><form id="lead-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CAPTAÇÃO · NOVO LEAD</p><h2>Registrar lead</h2></div><button type="button" class="icon-button" data-close-dialog="lead-dialog" aria-label="Fechar">×</button></div><div id="lead-notice" class="notice" hidden></div><div class="form-row"><label>Nome da pessoa ou empresa<input name="name" maxlength="160" placeholder="Nome do contato ou empresa"></label><label>Empresa (opcional)<input name="company_name" maxlength="160" placeholder="Empresa ou nome comercial"></label></div><div class="form-row"><label>Telefone / WhatsApp<input name="phone" type="tel" maxlength="40" placeholder="(87) 99999-9999"></label><label>E-mail<input name="email" type="email" maxlength="254" placeholder="contato@empresa.com"></label></div><div class="form-row"><label>Cidade<input name="city" required maxlength="100" value="Garanhuns"></label><label>UF<input name="state" required minlength="2" maxlength="2" value="PE"></label></div><div class="form-row"><label>Segmento<select name="segment" id="lead-segment">${segments.map(([key,label]) => `<option value="${key}">${esc(label)}</option>`).join('')}</select></label><label>Origem<select name="source">${leadSources.map(([key,label]) => `<option value="${key}">${esc(label)}</option>`).join('')}</select></label></div><label id="lead-custom-segment-field" hidden>Nome do segmento personalizado<input name="custom_segment" maxlength="80" placeholder="Descreva o segmento"></label><div class="form-row"><label>Temperatura<select name="temperature">${leadTemperatures.map(([key,label]) => `<option value="${key}" ${key === 'warm' ? 'selected' : ''}>${label}</option>`).join('')}</select></label><label>Status de abordagem<select name="status">${leadStatuses.filter(([key]) => !['forwarded','converted'].includes(key)).map(([key,label]) => `<option value="${key}">${label}</option>`).join('')}</select></label></div><label>Responsável<select name="assigned_to"><option value="">Sem responsável</option>${memberOptions}</select></label><label>Observações<textarea name="notes" rows="3" maxlength="2000" placeholder="Informações comerciais necessárias, sem dados sensíveis"></textarea></label><p class="tiny muted">O registro de lead não marca consentimento automaticamente. Confirme a autorização antes de converter os dados em contato do CRM.</p><div class="dialog-actions"><button type="button" class="button quiet" data-close-dialog="lead-dialog">Cancelar</button><button class="button primary" type="submit">Salvar lead</button></div></form></dialog>
   <dialog id="lead-import-dialog"><form id="lead-import-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CAPTAÇÃO · IMPORTAÇÃO EM LOTE</p><h2>Importar leads</h2></div><button type="button" class="icon-button" data-close-dialog="lead-import-dialog" aria-label="Fechar">×</button></div><div id="lead-import-notice" class="notice" hidden></div><label>Cole uma lista ou CSV<textarea name="rows" required rows="9" placeholder="Uma pessoa ou empresa por linha; ou CSV com cabeçalho: nome,empresa,telefone,email,cidade,uf,segmento,segmento_personalizado,origem,temperatura,observacoes"></textarea></label><p id="lead-import-preview" class="tiny muted">Lista simples: um nome por linha. Importação limitada a 200 leads por vez.</p><div class="dialog-actions"><button type="button" class="button quiet" data-close-dialog="lead-import-dialog">Cancelar</button><button class="button primary" type="submit">Importar leads</button></div></form></dialog>
   <dialog id="lead-convert-dialog"><form id="lead-convert-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CRM · CONVERSÃO DE LEAD</p><h2>Converter em oportunidade</h2></div><button type="button" class="icon-button" data-close-dialog="lead-convert-dialog" aria-label="Fechar">×</button></div><div id="lead-convert-notice" class="notice" hidden></div><input name="lead_id" type="hidden"><label>Título da oportunidade<input name="opportunity_title" required minlength="2" maxlength="180"></label><label class="consent-field"><input name="contact_consent_confirmed" type="checkbox" required>Confirmo que a pessoa autorizou o registro dos dados como contato e o acompanhamento comercial no CRM.</label><p class="tiny muted">A confirmação grava a data do consentimento no contato. Sem autorização confirmada, os dados não serão convertidos.</p><div class="dialog-actions"><button type="button" class="button quiet" data-close-dialog="lead-convert-dialog">Cancelar</button><button class="button primary" type="submit">Criar contato e oportunidade</button></div></form></dialog>
-  <dialog id="lead-whatsapp-dialog"><form id="lead-whatsapp-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">ABORDAGEM · WHATSAPP</p><h2>Revisar mensagem</h2></div><button type="button" class="icon-button" data-close-dialog="lead-whatsapp-dialog" aria-label="Fechar">×</button></div><div id="lead-whatsapp-notice" class="notice" hidden></div><input name="phone" type="hidden"><label>Mensagem inicial editável<textarea name="message" rows="5" maxlength="1000" required></textarea></label><p class="tiny muted">O WhatsApp será aberto com a mensagem preenchida; ela não será enviada automaticamente.</p><div class="dialog-actions"><button type="button" class="button quiet" data-close-dialog="lead-whatsapp-dialog">Cancelar</button><a id="lead-whatsapp-open" class="button primary" href="#" target="_blank" rel="noopener noreferrer">Abrir WhatsApp Web</a></div></form></dialog>`
+  <dialog id="lead-whatsapp-dialog"><form id="lead-whatsapp-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">ABORDAGEM · WHATSAPP</p><h2>Roteiro de atendimento</h2></div><button type="button" class="icon-button" data-close-dialog="lead-whatsapp-dialog" aria-label="Fechar">×</button></div><div id="lead-whatsapp-notice" class="notice" hidden></div><input name="lead_id" type="hidden"><input name="phone" type="hidden"><label>Escolha um roteiro<select name="script" id="lead-whatsapp-script">${leadMessageScripts.map(([key, label]) => `<option value="${key}">${esc(label)}</option>`).join('')}</select></label><label>Mensagem editável<textarea name="message" rows="6" maxlength="1000" required></textarea></label><p class="tiny muted">O link abre o WhatsApp, mas não envia a mensagem. Depois de enviar, volte aqui e confirme para atualizar o checklist diário.</p><div class="dialog-actions whatsapp-dialog-actions"><button type="button" class="button quiet" data-close-dialog="lead-whatsapp-dialog">Fechar</button><a id="lead-whatsapp-open" class="button primary" href="#" target="_blank" rel="noopener noreferrer">Abrir WhatsApp</a><button type="button" class="button outline" name="mark_sent" disabled>Marcar como enviada</button></div></form></dialog>`
 }
 function canManageLeads() {
   return ['owner', 'admin', 'member'].includes(state.role)
@@ -1613,6 +1811,25 @@ function normalizeWhatsAppNumber(value) {
   if (digits.length === 10 || digits.length === 11) digits = `55${digits}`
   return digits.length === 12 || digits.length === 13 ? digits : ''
 }
+function leadWhatsAppMessage(script, lead) {
+  const greeting = lead.name ? `Olá, ${lead.name}!` : 'Olá!'
+  const company = lead.company_name || 'seu negócio'
+  const segment = leadSegmentLabel(lead)
+  const messages = {
+    first_contact: `${greeting} Tudo bem? Sou da equipe do O Escritório, em Garanhuns. Vi que ${company} atua no segmento de ${segment} e gostaria de entender como podemos ajudar sua empresa. Podemos conversar?`,
+    coffee_invite: `Oi${lead.name ? `, ${lead.name}` : ''}! Tudo bem? Aqui é da equipe do O Escritório. Gostaria de convidar você para um café e para conhecer nosso coworking em Garanhuns. Será um prazer apresentar o espaço e conversar sobre as necessidades de ${company}.`,
+    proposal_followup: `${greeting} Tudo bem? Estou entrando em contato para acompanhar a proposta que conversamos para ${company}, do segmento de ${segment}. Ficou alguma dúvida ou gostaria de ajustar algum ponto?`,
+    after_sales: `Oi${lead.name ? `, ${lead.name}` : ''}! Como foi sua experiência com O Escritório? Esperamos ter ajudado ${company}. Se conhecer alguém do segmento de ${segment} que possa precisar de apoio, ficaremos felizes com sua indicação ou em conectar você a um parceiro da nossa rede.`,
+  }
+  return messages[script] || messages.first_contact
+}
+function updateLeadWhatsAppScript() {
+  const form = document.querySelector('#lead-whatsapp-form')
+  const lead = state.leads.find((item) => item.id === form.elements.lead_id.value)
+  if (!lead) return
+  form.elements.message.value = leadWhatsAppMessage(form.elements.script.value, lead)
+  updateLeadWhatsAppLink()
+}
 function openLeadWhatsAppDialog(leadId) {
   const lead = state.leads.find((item) => item.id === leadId)
   if (!lead) return
@@ -1620,11 +1837,46 @@ function openLeadWhatsAppDialog(leadId) {
   if (!phone) return message('Informe um telefone brasileiro com DDD ou um número internacional com código do país.')
   const form = document.querySelector('#lead-whatsapp-form')
   form.reset()
+  form.elements.lead_id.value = lead.id
   form.elements.phone.value = phone
-  form.elements.message.value = `Olá, ${lead.name}! Tudo bem? Aqui é da equipe ${state.orgs.find((item) => item.id === state.orgId)?.display_name || 'O Escritório'}. Podemos conversar sobre as necessidades da sua empresa?`
+  form.elements.script.value = 'first_contact'
+  form.elements.message.value = leadWhatsAppMessage('first_contact', lead)
+  form.elements.mark_sent.disabled = true
   document.querySelector('#lead-whatsapp-notice').hidden = true
   updateLeadWhatsAppLink()
   document.querySelector('#lead-whatsapp-dialog').showModal()
+}
+async function recordLeadWhatsAppApproach(lead) {
+  try {
+    const { error } = await supabase.rpc('record_lead_whatsapp_approach', { p_lead_id: lead.id })
+    if (error) return message(dbError(error))
+    if (lead.status === 'new') {
+      lead.status = 'contacted'
+      const statusSelect = [...document.querySelectorAll('.lead-status-select')].find((item) => item.dataset.id === lead.id)
+      if (statusSelect) statusSelect.value = 'contacted'
+    }
+  } catch (error) {
+    message(dbError(error))
+  }
+}
+async function markLeadWhatsAppSent(event) {
+  const button = event.currentTarget
+  const leadId = document.querySelector('#lead-whatsapp-form').elements.lead_id.value
+  button.disabled = true
+  try {
+    const { error } = await supabase.rpc('record_lead_whatsapp_sent', { p_lead_id: leadId })
+    if (error) {
+      setLeadNotice('lead-whatsapp-notice', dbError(error))
+      return
+    }
+    document.querySelector('#lead-whatsapp-dialog').close()
+    await refreshWorkspace()
+    message('Abordagem registrada no checklist diário.', 'success')
+  } catch (error) {
+    setLeadNotice('lead-whatsapp-notice', dbError(error))
+  } finally {
+    button.disabled = false
+  }
 }
 function updateLeadWhatsAppLink() {
   const form = document.querySelector('#lead-whatsapp-form')
@@ -1708,20 +1960,26 @@ function dbError(error) {
   return error.message || 'Não foi possível concluir a operação.'
 }
 async function refreshWorkspace() {
-  try { await loadOrganizations(); await loadMembers(); await loadOpportunities(); await loadTasks(); await loadContacts(); await loadLeads(); await loadReceivables(); await loadPayables(); await loadServiceCatalog(); await loadPartnerNetwork(); await loadReservations(); renderWorkspace() }
+  try { await loadOrganizations(); await loadPublicLeadSlug(); await loadMembers(); await loadOpportunities(); await loadTasks(); await loadContacts(); await loadLeads(); await loadLeadDailyActivity(); await loadReceivables(); await loadPayables(); await loadServiceCatalog(); await loadPartnerNetwork(); await loadReservations(); renderWorkspace() }
   catch (error) { app.querySelector('#notice')?.removeAttribute('hidden'); message(dbError(error)) }
 }
 async function loadWorkspace() {
   try {
     await loadOrganizations()
     if (!state.orgs.length) return renderEmptyOrg()
-    await loadMembers(); await loadOpportunities(); await loadTasks(); await loadContacts(); await loadLeads(); await loadReceivables(); await loadPayables(); await loadServiceCatalog(); await loadPartnerNetwork(); await loadReservations(); renderWorkspace()
+    await loadPublicLeadSlug(); await loadMembers(); await loadOpportunities(); await loadTasks(); await loadContacts(); await loadLeads(); await loadLeadDailyActivity(); await loadReceivables(); await loadPayables(); await loadServiceCatalog(); await loadPartnerNetwork(); await loadReservations(); renderWorkspace()
   } catch (error) {
     renderAuth(); message(dbError(error))
   }
 }
 
 async function start() {
+  const captureSlug = new URLSearchParams(location.search).get('captacao')
+  if (isPublicLeadRoute) {
+    if (!configured) return renderSetup()
+    renderPublicLeadCapture(captureSlug || '')
+    return
+  }
   if (!configured) return renderSetup()
   const { data: { session } } = await supabase.auth.getSession()
   state.session = session
