@@ -17,6 +17,17 @@ const segments = [
   ['clinical_labs', 'Análises clínicas e laboratório'], ['music', 'Músicos e eventos'],
   ['other', 'Outro segmento · cadastrar novo'],
 ]
+const leadSources = [
+  ['referral', 'Indicação'], ['instagram_traffic', 'Instagram / tráfego'],
+  ['coworking_visit', 'Visita à cafeteria / coworking'], ['bpo_outreach', 'Prospecção ativa BPO'],
+  ['website_form', 'Site / formulário'], ['partner_network', 'Parceiro da rede'],
+]
+const leadTemperatures = [['cold', 'Frio'], ['warm', 'Morno'], ['hot', 'Quente']]
+const leadStatuses = [
+  ['new', 'Novo'], ['contacted', 'Em contato'], ['qualified', 'Qualificado'],
+  ['forwarded', 'Encaminhado para parceiro'], ['converted', 'Convertido em oportunidade'],
+  ['discarded', 'Descartado'],
+]
 const stages = [
   ['lead_received', 'Novos leads'], ['contacted', 'Em contato'], ['qualified', 'Qualificados'],
   ['proposal_sent', 'Proposta enviada'], ['negotiation', 'Negociação'],
@@ -61,11 +72,12 @@ const opportunityFieldsBySegment = {
   music: [['performance_type','Formato da apresentação'],['event_date','Data do evento','date'],['event_city','Cidade do evento'],['audience_size','Público estimado'],['event_structure','Estrutura necessária']],
   other: [['need_category','Produto ou serviço solicitado'],['delivery_format','Formato de atendimento'],['target_date','Prazo desejado','date']],
 }
-let state = { session: null, orgs: [], orgId: '', opportunities: [], tasks: [], contacts: [], receivables: [], payables: [], receivablesSchemaReady: true, payablesSchemaReady: true, members: [], invitationCode: '', services: [], publicServices: [], editingServiceId: '', partners: [], ownPartnerProfile: null, partnerRequests: [], bookableResources: [], reservations: [], reservationSchemaReady: true, role: '', busy: false, editingContactId: '', activeView: 'overview' }
+let state = { session: null, orgs: [], orgId: '', opportunities: [], tasks: [], contacts: [], leads: [], leadsSchemaReady: true, leadFilters: { search: '', segment: '', source: '', temperature: '', status: '' }, receivables: [], payables: [], receivablesSchemaReady: true, payablesSchemaReady: true, members: [], invitationCode: '', services: [], publicServices: [], editingServiceId: '', partners: [], ownPartnerProfile: null, partnerRequests: [], bookableResources: [], reservations: [], reservationSchemaReady: true, role: '', busy: false, editingContactId: '', activeView: 'overview' }
 
 const workspaceViews = {
   overview: { hash: '#overview', label: 'Visão geral', eyebrow: 'PAINEL DE OPERAÇÃO' },
   opportunities: { hash: '#pipeline', label: 'Oportunidades', eyebrow: 'CRM · VENDAS' },
+  leads: { hash: '#leads', label: 'Prospecção de Leads', eyebrow: 'CAPTAÇÃO · FRENTE COMERCIAL' },
   contacts: { hash: '#contacts', label: 'Contatos', eyebrow: 'CRM · RELACIONAMENTO' },
   finance: { hash: '#finance', label: 'Financeiro', eyebrow: 'GESTÃO FINANCEIRA' },
   team: { hash: '#team', label: 'Equipe', eyebrow: 'ESPAÇO DE TRABALHO' },
@@ -99,6 +111,7 @@ function applyWorkspaceView(view = 'overview', { pushHistory = false, scrollToTo
   const descriptions = {
     overview: `Acompanhe o movimento de ${org?.display_name || 'sua empresa'}.`,
     opportunities: `Organize o funil comercial de ${org?.display_name || 'sua empresa'}.`,
+    leads: 'Organize a captação, abordagem e encaminhamento de novos contatos.',
     contacts: 'Consulte e atualize os relacionamentos da organização.',
     finance: 'Acompanhe compromissos e registros financeiros da organização.',
     team: 'Gerencie os acessos e convites deste espaço de trabalho.',
@@ -139,6 +152,9 @@ function segmentLabel(segment, customSegment = '') {
   const key = typeof segment === 'object' ? segment?.segment : segment
   const custom = typeof segment === 'object' ? segment?.custom_segment : customSegment
   return String(custom || '').trim() || segments.find(([value]) => value === key)?.[1] || 'Outro segmento'
+}
+function leadSegmentLabel(lead) {
+  return segmentLabel({ segment: lead.segment, custom_segment: lead.custom_segment })
 }
 
 function renderSetup() {
@@ -322,6 +338,27 @@ async function loadContacts() {
   if (error) throw error
   state.contacts = data || []
 }
+async function loadLeads() {
+  if (!state.orgId) { state.leads = []; return }
+  const rows = []
+  for (let offset = 0; ; offset += 500) {
+    const { data, error } = await supabase.from('leads')
+      .select('id,organization_id,name,company_name,phone,email,city,state,segment,custom_segment,source,temperature,status,assigned_to,notes,converted_contact_id,converted_opportunity_id,created_at,updated_at')
+      .eq('organization_id', state.orgId)
+      .order('created_at', { ascending: false })
+      .range(offset, offset + 499)
+    if (error && ['42P01', 'PGRST205'].includes(error.code)) {
+      state.leads = []
+      state.leadsSchemaReady = false
+      return
+    }
+    if (error) throw error
+    rows.push(...(data || []))
+    if ((data || []).length < 500) break
+  }
+  state.leads = rows
+  state.leadsSchemaReady = true
+}
 async function loadServiceCatalog() {
   if (!state.orgId) return
   const { data, error } = await supabase.from('service_catalog').select('id,name,description,price_from,active,created_at').eq('organization_id', state.orgId).order('created_at', { ascending: false }).limit(200)
@@ -437,6 +474,7 @@ function renderWorkspace() {
       <section class="team-panel" id="team"><div class="panel-heading"><div><h2>Equipe e convites</h2><p>${state.members.length} integrante(s) ativo(s) neste espaço de trabalho</p></div><button class="button outline" id="new-team-invite" ${['owner','admin'].includes(state.role) ? '' : 'disabled'}>Convidar integrante</button></div><div class="team-summary">${teamMembersContent(state.members)}</div><form id="team-invite-form" class="team-invite-form" ${state.showInviteForm ? '' : 'hidden'}><div id="team-invite-notice" class="notice" hidden></div><div class="form-row"><label>E-mail do convidado<input name="email" type="email" required maxlength="254" placeholder="pessoa@empresa.com"></label><label>Acesso<select name="role"><option value="member">Integrante</option><option value="admin">Administrador</option><option value="viewer">Somente leitura</option></select></label></div><p class="tiny muted">O código de convite será mostrado aqui. Compartilhe-o com a pessoa por seu canal habitual; a plataforma não envia e-mail automaticamente. O convidado precisa confirmar o e-mail da conta antes de aceitar.</p><button class="button primary" type="submit">Criar convite</button></form>${state.invitationCode ? `<div class="invite-code-card"><div><b>Convite criado</b><span>Compartilhe este código com o e-mail indicado. A pessoa deve entrar na conta com esse mesmo e-mail.</span><code>${esc(state.invitationCode)}</code></div><button class="button outline" id="copy-invitation">Copiar código</button></div>` : ''}<div class="team-accept"><div><b>Recebeu um convite?</b><span>Insira o código para entrar neste espaço. O convite só funciona para o e-mail ao qual foi enviado.</span></div><form id="workspace-accept-invite" class="inline-invite-form"><input name="invite_id" required placeholder="Código do convite"><button class="button outline" type="submit">Aceitar convite</button></form></div></section>
       <section class="partners-panel" id="partners"><div class="panel-heading"><div><h2>Rede de parceiros</h2><p>Encontre serviços dentro do ecossistema e apresente sua própria organização</p></div><button class="button primary" id="manage-partner-profile" ${['owner','admin'].includes(state.role) ? '' : 'disabled'}>${state.ownPartnerProfile ? 'Editar meu perfil' : 'Criar meu perfil'}</button></div><div class="own-profile-note">${state.ownPartnerProfile ? `<b>${esc(state.ownPartnerProfile.public_name || org?.display_name)}</b><span>${state.ownPartnerProfile.status === 'published' ? 'Perfil publicado no catálogo' : 'Perfil em rascunho, ainda não aparece para parceiros'}</span>` : '<span>Publique um perfil para que outras organizações encontrem seus serviços.</span>'}</div><div class="panel-heading service-catalog-heading"><div><h2>Meus serviços</h2><p>Ofertas e valores iniciais desta organização. Ao publicar o perfil, serviços ativos aparecem para os parceiros.</p></div><button class="button outline" id="new-service" ${['owner','admin'].includes(state.role) ? '' : 'disabled'}>Adicionar serviço</button></div><div class="service-catalog-list">${serviceCatalogContent(state.services)}</div><div class="panel-heading public-catalog-heading"><div><h2>Serviços dos parceiros</h2><p>Ofertas ativas de organizações com perfil publicado</p></div><span>${state.publicServices.length} serviços</span></div><div class="public-service-grid">${state.publicServices.length ? state.publicServices.map(publicServiceCard).join('') : '<div class="tasks-empty">Ainda não há serviços públicos cadastrados por parceiros.</div>'}</div><div class="partner-grid">${state.partners.length ? state.partners.map((partner) => partnerCard(partner, canCreate)).join('') : '<div class="tasks-empty">Ainda não há perfis publicados de outras organizações. Convide parceiros para apresentarem seus serviços aqui.</div>'}</div><div class="panel-heading request-heading"><div><h2>Pedidos de serviço</h2><p>Pedidos enviados e recebidos por esta organização</p></div></div><div class="request-list">${partnerRequestsContent(state.partnerRequests)}</div></section>
       <section class="reservations-panel" id="reservations"><div class="panel-heading"><div><h2>Espaços e reservas</h2><p>Salas de reunião, mesas privativas e estúdio de podcast</p></div><button class="button primary" id="new-resource" ${['owner','admin'].includes(state.role) ? '' : 'disabled'}>Cadastrar espaço</button></div>${state.reservationSchemaReady ? `<div class="reservation-columns"><div><h3>Espaços disponíveis</h3><div class="resource-grid">${state.bookableResources.filter((resource) => resource.active).length ? state.bookableResources.filter((resource) => resource.active).map(resourceCard).join('') : '<div class="tasks-empty">Nenhum espaço cadastrado ainda. Cadastre as salas, mesas ou o estúdio disponíveis.</div>'}</div></div><div><h3>Reservas e solicitações</h3><div class="reservation-list">${state.reservations.length ? state.reservations.map(reservationCard).join('') : '<div class="tasks-empty">Nenhuma reserva neste espaço de trabalho.</div>'}</div></div></div>` : '<div class="reservation-setup"><b>Preparando agenda de reservas</b><p>A estrutura segura de reservas está no repositório. Aplique a nova migração SQL no projeto Supabase para ativar este módulo.</p></div>'}</section>
+      ${leadsPanelContent(canCreate)}
       <p class="privacy-note">Os dados são isolados por organização. Um pedido só é enviado após você autorizar o compartilhamento do texto com o parceiro escolhido.</p></div></main></div>
     <dialog id="opportunity-dialog"><form id="opportunity-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CRM · NOVO REGISTRO</p><h2>Nova oportunidade</h2></div><button type="button" class="icon-button" id="close-dialog" aria-label="Fechar">×</button></div><div id="dialog-notice" class="notice" hidden></div><label>Vincular contato existente<select name="contact_id" id="opportunity-contact"><option value="">Cadastrar um novo contato</option>${state.contacts.map((contact) => `<option value="${contact.id}">${esc(contact.display_name)}${contact.company_name ? ` · ${esc(contact.company_name)}` : ''}</option>`).join('')}</select></label><div id="opportunity-new-contact-fields"><label>Nome do contato<input name="contact_name" required maxlength="160" placeholder="Nome da pessoa ou empresa"></label><label>Empresa (opcional)<input name="company_name" maxlength="160" placeholder="Razão ou nome comercial"></label></div><div id="opportunity-segment-fields"></div><label>O que essa pessoa precisa?<input name="title" required maxlength="180" placeholder="Ex.: Consultoria para abertura de empresa"></label><div class="form-row"><label>Etapa<select name="stage">${stagesForOrg().map(([key, label]) => `<option value="${key}">${label}</option>`).join('')}</select></label><label>Valor estimado (R$)<input name="expected_value" type="number" min="0" step="0.01" value="0"></label></div><div class="form-row"><label>Origem<input name="source" placeholder="Indicação, evento…"></label><label>Próximo contato<input name="next_action_at" type="date"></label></div><p class="tiny muted">Informe apenas dados operacionais necessários. Não registre prontuários, dados sensíveis ou informações sigilosas neste CRM.</p><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-dialog">Cancelar</button><button class="button primary" type="submit">Salvar oportunidade</button></div></form></dialog>
     <dialog id="task-dialog"><form id="task-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CRM · ACOMPANHAMENTO</p><h2>Nova tarefa</h2><p id="task-opportunity-label" class="muted"></p></div><button type="button" class="icon-button" id="close-task-dialog" aria-label="Fechar">×</button></div><div id="task-notice" class="notice" hidden></div><input name="opportunity_id" type="hidden"><label>O que precisa ser feito?<input name="title" required maxlength="180" placeholder="Ex.: Ligar para apresentar a proposta"></label><label>Observações (opcional)<textarea name="description" rows="3" maxlength="2000" placeholder="Detalhes para orientar o acompanhamento"></textarea></label><div class="form-row"><label>Responsável<select name="assigned_to"><option value="">Sem responsável</option>${state.members.map((member) => `<option value="${member.user_id}">${esc(memberDisplayName(member.user_id))} · ${esc(memberRoleLabel(member.role))}</option>`).join('')}</select></label><label>Prazo<input name="due_at" type="date"></label></div><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-task-dialog">Cancelar</button><button class="button primary" type="submit">Salvar acompanhamento</button></div></form></dialog>
@@ -445,11 +483,14 @@ function renderWorkspace() {
     <dialog id="receivable-dialog"><form id="receivable-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">FINANCEIRO · CONTAS A RECEBER</p><h2>Nova cobrança</h2></div><button type="button" class="icon-button" id="close-receivable" aria-label="Fechar">×</button></div><div id="receivable-notice" class="notice" hidden></div><label>Descrição<input name="description" required minlength="2" maxlength="240" placeholder="Ex.: Parcela de consultoria"></label><div class="form-row"><label>Valor (R$)<input name="amount" type="number" required min="0.01" step="0.01" placeholder="0,00"></label><label>Vencimento<input name="due_date" type="date" required></label></div><label>Contato (opcional)<select name="contact_id"><option value="">Sem vínculo</option>${state.contacts.map((contact) => `<option value="${contact.id}">${esc(contact.display_name)}${contact.company_name ? ` · ${esc(contact.company_name)}` : ''}</option>`).join('')}</select></label><label>Oportunidade (opcional)<select name="opportunity_id"><option value="">Sem vínculo</option>${state.opportunities.map((item) => `<option value="${item.id}">${esc(item.title)}</option>`).join('')}</select></label><p class="tiny muted">Esta tela registra valores e recebimentos informados pela equipe. Ela não movimenta dinheiro nem confirma pagamentos automaticamente.</p><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-receivable">Cancelar</button><button class="button primary" type="submit">Registrar cobrança</button></div></form></dialog>
     <dialog id="payable-dialog"><form id="payable-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">FINANCEIRO · CONTAS A PAGAR</p><h2>Nova conta</h2></div><button type="button" class="icon-button" id="close-payable" aria-label="Fechar">×</button></div><div id="payable-notice" class="notice" hidden></div><label>Fornecedor<input name="supplier_name" required minlength="2" maxlength="160" placeholder="Ex.: Fornecedor de materiais"></label><label>Descrição<input name="description" required minlength="2" maxlength="240" placeholder="Ex.: Parcela de aluguel"></label><div class="form-row"><label>Valor (R$)<input name="amount" type="number" required min="0.01" step="0.01" placeholder="0,00"></label><label>Vencimento<input name="due_date" type="date" required></label></div><p class="tiny muted">Registro de planejamento e baixa manual, sem pagamento automático.</p><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-payable">Cancelar</button><button class="button primary" type="submit">Registrar conta</button></div></form></dialog>
     <dialog id="partner-profile-dialog"><form id="partner-profile-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">REDE · PERFIL PÚBLICO</p><h2>Apresente seus serviços</h2><p class="muted">As informações publicadas ficam visíveis para organizações parceiras.</p></div><button type="button" class="icon-button" id="close-partner-profile" aria-label="Fechar">×</button></div><div id="partner-profile-notice" class="notice" hidden></div><label>Nome público<input name="public_name" required maxlength="160" placeholder="Ex.: Faze Consultoria"></label><label>Resumo dos serviços<textarea name="summary" rows="4" maxlength="1000" placeholder="Conte como sua organização pode ajudar outras empresas"></textarea></label><label>Especialidades, separadas por vírgula<input name="categories" maxlength="500" placeholder="Contabilidade, abertura de empresas"></label><label>Cidades atendidas, separadas por vírgula<input name="service_regions" maxlength="500" placeholder="Garanhuns, Recife"></label><label>Contato público (opcional)<input name="public_contact" maxlength="200" placeholder="E-mail, telefone ou site que pode ser compartilhado"></label><label>Visibilidade<select name="status"><option value="draft">Manter como rascunho</option><option value="published">Publicar no catálogo</option><option value="paused">Pausar publicação</option></select></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-partner-profile">Cancelar</button><button class="button primary" type="submit">Salvar perfil</button></div></form></dialog>
-    <dialog id="partner-request-dialog"><form id="partner-request-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">REDE · NOVO PEDIDO</p><h2 id="partner-request-title">Solicitar serviço</h2></div><button type="button" class="icon-button" id="close-partner-request" aria-label="Fechar">×</button></div><div id="partner-request-notice" class="notice" hidden></div><input name="partner_organization_id" type="hidden"><label>O que sua organização precisa?<textarea name="need_summary" rows="5" required minlength="5" maxlength="1000" placeholder="Descreva o serviço ou a necessidade. Não inclua dados pessoais ou sigilosos."></textarea></label><label class="consent-field"><input name="approved_share" type="checkbox" required>Autorizo compartilhar este texto com o parceiro selecionado para tratar do pedido.</label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-partner-request">Cancelar</button><button class="button primary" type="submit">Enviar pedido</button></div></form></dialog>
+    <dialog id="partner-request-dialog"><form id="partner-request-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">REDE · NOVO PEDIDO</p><h2 id="partner-request-title">Solicitar serviço</h2></div><button type="button" class="icon-button" id="close-partner-request" aria-label="Fechar">×</button></div><div id="partner-request-notice" class="notice" hidden></div><input name="lead_id" type="hidden"><label>Parceiro<select name="partner_organization_id" required><option value="">Selecione um parceiro</option></select></label><label>O que sua organização precisa?<textarea name="need_summary" rows="5" required minlength="5" maxlength="1000" placeholder="Descreva o serviço ou a necessidade. Não inclua dados pessoais ou sigilosos."></textarea></label><label class="consent-field"><input name="approved_share" type="checkbox" required>Autorizo compartilhar este texto com o parceiro selecionado para tratar do pedido.</label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-partner-request">Cancelar</button><button class="button primary" type="submit">Enviar pedido</button></div></form></dialog>
     <dialog id="resource-dialog"><form id="resource-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">ESPAÇO FÍSICO · CADASTRO</p><h2>Disponibilizar espaço</h2></div><button type="button" class="icon-button" id="close-resource" aria-label="Fechar">×</button></div><div id="resource-notice" class="notice" hidden></div><label>Nome do espaço<input name="name" required minlength="2" maxlength="160" placeholder="Ex.: Sala Ipê"></label><div class="form-row"><label>Tipo<select name="space_type"><option value="meeting_room">Sala de reunião</option><option value="private_desk">Mesa privativa</option><option value="podcast_studio">Estúdio de podcast</option></select></label><label>Capacidade (pessoas)<input name="capacity" type="number" min="1" max="100" value="4" required></label></div><label>Descrição<textarea name="description" rows="3" maxlength="1000" placeholder="Equipamentos, estrutura e orientações"></textarea></label><div class="form-row"><label>Valor por hora (R$)<input name="hourly_rate" type="number" min="0" step="0.01" value="0" required></label><label>Disponível das<input name="opening_time" type="time" value="08:00" required></label></div><label>Até<input name="closing_time" type="time" value="18:00" required></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-resource">Cancelar</button><button class="button primary" type="submit">Salvar espaço</button></div></form></dialog>
     <dialog id="reservation-dialog"><form id="reservation-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">AGENDA · SOLICITAÇÃO</p><h2 id="reservation-title">Reservar espaço</h2></div><button type="button" class="icon-button" id="close-reservation" aria-label="Fechar">×</button></div><div id="reservation-notice" class="notice" hidden></div><input name="resource_id" type="hidden"><label>Data e hora inicial<input name="starts_at" type="datetime-local" required></label><label>Data e hora final<input name="ends_at" type="datetime-local" required></label><label>Finalidade<textarea name="purpose" rows="3" required minlength="3" maxlength="500" placeholder="Ex.: reunião com cliente ou gravação de episódio"></textarea></label><p class="tiny muted">A reserva fica pendente até a confirmação da equipe do espaço. O sistema impede sobreposição de horários.</p><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-reservation">Cancelar</button><button class="button primary" type="submit">Solicitar reserva</button></div></form></dialog>
     <dialog id="service-dialog"><form id="service-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CATÁLOGO DA ORGANIZAÇÃO</p><h2 id="service-dialog-title">Adicionar serviço</h2></div><button type="button" class="icon-button" id="close-service" aria-label="Fechar">×</button></div><div id="service-notice" class="notice" hidden></div><label>Nome do serviço<input name="name" required maxlength="160" placeholder="Ex.: Consultoria para abertura de empresa"></label><label>Descrição<textarea name="description" rows="4" maxlength="1000" placeholder="Explique o que está incluído e para quem é indicado"></textarea></label><label>Preço inicial (opcional)<input name="price_from" type="number" min="0" step="0.01" placeholder="0,00"></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-service">Cancelar</button><button class="button primary" type="submit">Salvar serviço</button></div></form></dialog>`
+  app.querySelector('.side-nav').insertAdjacentHTML('beforeend', '<a class="nav-item" data-view="leads" href="#leads"><span>◎</span>Prospecção de Leads</a>')
+  app.insertAdjacentHTML('beforeend', leadDialogsContent())
   setupWorkspaceViews()
+  setupLeadInteractions(canCreate)
   document.querySelector('#org-select').addEventListener('change', async (event) => { state.orgId = event.target.value; state.role = state.orgs.find((item) => item.id === state.orgId)?.role || ''; await refreshWorkspace() })
   document.querySelector('#logout').addEventListener('click', () => supabase.auth.signOut())
   document.querySelector('#new-opportunity').addEventListener('click', () => openOpportunityDialog())
@@ -535,6 +576,7 @@ function setupWorkspaceViews() {
   const sectionsByView = {
     overview: ['.metric-grid', '.getting-started', '.operations-alerts', '.tasks-panel', '.results-panel', '.privacy-note'],
     opportunities: ['.pipeline-panel'],
+    leads: ['.leads-panel'],
     contacts: ['.contacts-panel'],
     finance: ['.receivables-panel', '.payables-panel'],
     team: ['.team-panel'],
@@ -545,6 +587,46 @@ function setupWorkspaceViews() {
     for (const selector of selectors) app.querySelectorAll(selector).forEach((section) => { section.dataset.moduleView = view })
   }
   applyWorkspaceView(workspaceViewFromHash(), { scrollToTop: false })
+}
+
+function setupLeadInteractions(canCreate) {
+  document.querySelectorAll('[data-close-dialog]').forEach((button) => {
+    button.addEventListener('click', () => document.querySelector(`#${button.dataset.closeDialog}`)?.close())
+  })
+  document.querySelector('#new-lead').addEventListener('click', openLeadDialog)
+  document.querySelector('#import-leads').addEventListener('click', openLeadImportDialog)
+  document.querySelector('#lead-form').addEventListener('submit', saveLead)
+  document.querySelector('#lead-segment').addEventListener('change', updateLeadCustomSegmentField)
+  document.querySelector('#lead-import-form').addEventListener('submit', importLeads)
+  document.querySelector('#lead-import-form').elements.rows.addEventListener('input', updateLeadImportPreview)
+  document.querySelector('#lead-convert-form').addEventListener('submit', convertLead)
+  document.querySelector('#lead-whatsapp-form').addEventListener('submit', (event) => event.preventDefault())
+  document.querySelector('#lead-whatsapp-form').elements.message.addEventListener('input', updateLeadWhatsAppLink)
+  document.querySelector('#lead-whatsapp-open').addEventListener('click', (event) => {
+    if (event.currentTarget.dataset.ready !== 'true') event.preventDefault()
+  })
+
+  const search = document.querySelector('#lead-filter-search')
+  if (search) search.addEventListener('input', updateLeadFilters)
+  document.querySelectorAll('#lead-filter-segment, #lead-filter-source, #lead-filter-temperature, #lead-filter-status')
+    .forEach((select) => select.addEventListener('change', updateLeadFilters))
+
+  const list = document.querySelector('#leads-list')
+  if (list) {
+    list.addEventListener('click', (event) => {
+      const button = event.target.closest?.('.lead-action')
+      if (!button || button.disabled) return
+      if (button.dataset.action === 'whatsapp') openLeadWhatsAppDialog(button.dataset.id)
+      if (button.dataset.action === 'convert' && canCreate) openLeadConvertDialog(button.dataset.id)
+      if (button.dataset.action === 'forward' && canCreate) openLeadForwardDialog(button.dataset.id)
+    })
+    list.addEventListener('change', (event) => {
+      const select = event.target.closest?.('.lead-status-select, .lead-temperature-select')
+      if (!select || select.disabled) return
+      const field = select.classList.contains('lead-status-select') ? 'status' : 'temperature'
+      updateLeadField(select.dataset.id, field, select.value)
+    })
+  }
 }
 
 function partnerCard(partner, canRequest) {
@@ -706,21 +788,45 @@ async function savePartnerProfile(event) {
   closePartnerProfileDialog(); await refreshWorkspace()
 }
 function setPartnerProfileMessage(text) { const box = document.querySelector('#partner-profile-notice'); box.textContent = text; box.dataset.type = 'error'; box.hidden = false }
-function openPartnerRequestDialog(organizationId, needSummary = '') {
+function openPartnerRequestDialog(organizationId, needSummary = '', leadId = '') {
+  const form = document.querySelector('#partner-request-form')
+  form.reset()
+  form.elements.lead_id.value = leadId
+  form.elements.partner_organization_id.innerHTML = `<option value="">Selecione um parceiro</option>${state.partners.map((partner) => `<option value="${partner.organization_id}">${esc(partner.public_name || partner.organizations?.display_name || 'Parceiro')}</option>`).join('')}`
+  form.elements.partner_organization_id.value = organizationId
+  form.elements.need_summary.value = needSummary
   const partner = state.partners.find((item) => item.organization_id === organizationId)
-  if (!partner) return
-  const form = document.querySelector('#partner-request-form'); form.reset(); form.elements.partner_organization_id.value = organizationId; form.elements.need_summary.value = needSummary
-  document.querySelector('#partner-request-title').textContent = `Solicitar serviço · ${partner.public_name || partner.organizations?.display_name || 'parceiro'}`
-  document.querySelector('#partner-request-notice').hidden = true; document.querySelector('#partner-request-dialog').showModal()
+  document.querySelector('#partner-request-title').textContent = leadId ? 'Encaminhar lead para parceiro' : `Solicitar serviço${partner ? ` · ${partner.public_name || partner.organizations?.display_name || 'parceiro'}` : ''}`
+  document.querySelector('#partner-request-notice').hidden = true
+  document.querySelector('#partner-request-dialog').showModal()
 }
 function closePartnerRequestDialog() { document.querySelector('#partner-request-dialog')?.close() }
 async function savePartnerRequest(event) {
   event.preventDefault()
   const form = new FormData(event.currentTarget)
   if (form.get('approved_share') !== 'on') return setPartnerRequestMessage('Marque a autorização para compartilhar o texto com o parceiro.')
-  const { error } = await supabase.from('partner_requests').insert({ requesting_organization_id: state.orgId, partner_organization_id: form.get('partner_organization_id'), need_summary: String(form.get('need_summary') || '').trim(), approved_share: true, approved_by: state.session.user.id, status: 'submitted' })
-  if (error) return setPartnerRequestMessage(dbError(error))
+  const leadId = String(form.get('lead_id') || '')
+  const needSummary = String(form.get('need_summary') || '').trim()
+  const partnerOrganizationId = String(form.get('partner_organization_id') || '')
+  if (!partnerOrganizationId) return setPartnerRequestMessage('Selecione um parceiro.')
+  const result = leadId
+    ? await supabase.rpc('forward_lead_to_partner', {
+      p_lead_id: leadId,
+      p_partner_organization_id: partnerOrganizationId,
+      p_need_summary: needSummary,
+      p_approved_share: true,
+    })
+    : await supabase.from('partner_requests').insert({
+      requesting_organization_id: state.orgId,
+      partner_organization_id: partnerOrganizationId,
+      need_summary: needSummary,
+      approved_share: true,
+      approved_by: state.session.user.id,
+      status: 'submitted',
+    })
+  if (result.error) return setPartnerRequestMessage(dbError(result.error))
   closePartnerRequestDialog(); await refreshWorkspace()
+  if (leadId) message('Lead encaminhado para o parceiro selecionado.', 'success')
 }
 function setPartnerRequestMessage(text) { const box = document.querySelector('#partner-request-notice'); box.textContent = text; box.dataset.type = 'error'; box.hidden = false }
 async function respondToPartnerRequest(id, response) {
@@ -806,7 +912,7 @@ function taskCard(task) {
 function memberDisplayName(userId) {
   if (userId === state.session?.user?.id) return 'Você'
   const index = state.members.findIndex((member) => member.user_id === userId)
-  return index < 0 ? 'Integrante' : `Integrante ${index + 1}`
+  return index < 0 ? 'Integrante' : state.members[index].user_profiles?.display_name || `Integrante ${index + 1}`
 }
 function memberRoleLabel(role) {
   return ({ owner: 'Proprietário', admin: 'Administrador', member: 'Integrante', viewer: 'Leitura' })[role] || 'Integrante'
@@ -969,6 +1075,353 @@ function filterContacts(event) {
   const query = event.currentTarget.value.trim().toLowerCase()
   document.querySelectorAll('.contact-row').forEach((row) => { row.hidden = !row.dataset.search.includes(query) })
 }
+function filteredLeads() {
+  const search = state.leadFilters.search.toLocaleLowerCase('pt-BR')
+  return state.leads.filter((lead) => {
+    const searchable = [lead.name, lead.company_name, lead.phone, lead.email, lead.city, lead.state].filter(Boolean).join(' ').toLocaleLowerCase('pt-BR')
+    return (!search || searchable.includes(search))
+      && (!state.leadFilters.segment || lead.segment === state.leadFilters.segment)
+      && (!state.leadFilters.source || lead.source === state.leadFilters.source)
+      && (!state.leadFilters.temperature || lead.temperature === state.leadFilters.temperature)
+      && (!state.leadFilters.status || lead.status === state.leadFilters.status)
+  })
+}
+function leadCard(lead, canCreate) {
+  const terminal = ['forwarded', 'converted'].includes(lead.status)
+  const statusLabel = leadStatuses.find(([key]) => key === lead.status)?.[1] || lead.status
+  const sourceLabel = leadSources.find(([key]) => key === lead.source)?.[1] || lead.source
+  const statusOptions = leadStatuses.filter(([key]) => !['forwarded', 'converted'].includes(key))
+    .map(([key, label]) => `<option value="${key}" ${lead.status === key ? 'selected' : ''}>${label}</option>`).join('')
+  const temperatureOptions = leadTemperatures
+    .map(([key, label]) => `<option value="${key}" ${lead.temperature === key ? 'selected' : ''}>${label}</option>`).join('')
+  return `<article class="lead-card">
+    <div class="lead-card-main"><div class="lead-card-heading"><div><h3>${esc(lead.name)}</h3><span>${esc(lead.company_name || leadSegmentLabel(lead))}</span></div><span class="lead-temperature ${esc(lead.temperature)}">${leadTemperatures.find(([key]) => key === lead.temperature)?.[1] || 'Morno'}</span></div>
+    <p class="lead-contact">${[lead.phone, lead.email].filter(Boolean).map(esc).join(' · ') || 'Sem telefone ou e-mail registrado'}</p>
+    <p class="lead-location">${esc(lead.city)}, ${esc(lead.state)} · ${esc(leadSegmentLabel(lead))} · ${esc(sourceLabel)}</p>
+    ${lead.notes ? `<p class="lead-notes">${esc(lead.notes)}</p>` : ''}
+    <small>Responsável: ${esc(lead.assigned_to ? memberDisplayName(lead.assigned_to) : 'Sem responsável')} · Captado em ${date(lead.created_at)}</small></div>
+    <div class="lead-card-controls">${terminal ? `<span class="result-badge ${lead.status === 'converted' ? 'won' : ''}">${esc(statusLabel)}</span>` : `<label>Status<select class="lead-status-select" data-id="${esc(lead.id)}" ${canCreate ? '' : 'disabled'}>${statusOptions}</select></label>`}
+    <label>Temperatura<select class="lead-temperature-select" data-id="${esc(lead.id)}" ${canCreate ? '' : 'disabled'}>${temperatureOptions}</select></label></div>
+    <div class="lead-card-actions"><button type="button" class="button outline lead-action" data-action="whatsapp" data-id="${esc(lead.id)}" ${lead.phone ? '' : 'disabled'}>WhatsApp</button><button type="button" class="button outline lead-action" data-action="forward" data-id="${esc(lead.id)}" ${!canCreate || terminal || lead.status === 'discarded' || !state.partners.length ? 'disabled' : ''}>Encaminhar para parceiro</button><button type="button" class="button primary lead-action" data-action="convert" data-id="${esc(lead.id)}" ${!canCreate || terminal || lead.status === 'discarded' ? 'disabled' : ''}>Converter em Oportunidade</button></div>
+  </article>`
+}
+function leadsPanelContent(canCreate) {
+  const total = state.leads.length
+  const hotOrQualified = state.leads.filter((lead) => lead.temperature === 'hot' || lead.status === 'qualified').length
+  const converted = state.leads.filter((lead) => lead.status === 'converted').length
+  const conversionRate = total ? `${(converted / total * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%` : '0%'
+  const forwarded = state.leads.filter((lead) => lead.status === 'forwarded').length
+  const list = state.leadsSchemaReady
+    ? (filteredLeads().map((lead) => leadCard(lead, canCreate)).join('') || '<div class="tasks-empty">Nenhum lead corresponde aos filtros.</div>')
+    : '<div class="reservation-setup"><b>Prospecção de leads aguardando ativação</b><p>Aplique a migration <code>20261218170300_lead_capture_prospecting.sql</code> no Supabase para habilitar o módulo.</p></div>'
+  const count = (value) => state.leadsSchemaReady ? value : '—'
+  return `<section class="leads-panel" id="leads">
+    <div class="panel-heading"><div><h2>Prospecção de Leads</h2><p>Capte, organize e encaminhe oportunidades comerciais.</p></div><div class="lead-toolbar-actions"><button class="button outline" id="import-leads" ${!canCreate || !state.leadsSchemaReady ? 'disabled' : ''}>Importar lista / CSV</button><button class="button primary" id="new-lead" ${!canCreate || !state.leadsSchemaReady ? 'disabled' : ''}>＋ Novo lead</button></div></div>
+    <div class="lead-metrics"><article><span>Total de Leads Captados</span><strong>${count(total)}</strong></article><article><span>Leads Quentes / Qualificados</span><strong>${count(hotOrQualified)}</strong></article><article><span>Taxa de Conversão em Oportunidade</span><strong>${count(conversionRate)}</strong></article><article><span>Encaminhados para Parceiros</span><strong>${count(forwarded)}</strong></article></div>
+    ${state.leadsSchemaReady ? `<div class="lead-filters"><input id="lead-filter-search" type="search" value="${esc(state.leadFilters.search)}" placeholder="Buscar nome, empresa, telefone ou e-mail" aria-label="Buscar leads"><select id="lead-filter-segment"><option value="">Todos os segmentos</option>${segments.map(([key,label]) => `<option value="${key}" ${state.leadFilters.segment === key ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select><select id="lead-filter-source"><option value="">Todas as origens</option>${leadSources.map(([key,label]) => `<option value="${key}" ${state.leadFilters.source === key ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select><select id="lead-filter-temperature"><option value="">Todas as temperaturas</option>${leadTemperatures.map(([key,label]) => `<option value="${key}" ${state.leadFilters.temperature === key ? 'selected' : ''}>${label}</option>`).join('')}</select><select id="lead-filter-status"><option value="">Todos os status</option>${leadStatuses.map(([key,label]) => `<option value="${key}" ${state.leadFilters.status === key ? 'selected' : ''}>${label}</option>`).join('')}</select><span id="lead-filter-count">${filteredLeads().length} lead(s)</span></div><div class="leads-list" id="leads-list">${list}</div>` : `<div class="leads-list">${list}</div>`}
+    <p class="lead-privacy-note">Registre somente dados comerciais necessários. A autorização de registro no CRM é solicitada e registrada no momento da conversão; o resumo enviado ao parceiro exige autorização separada.</p>
+  </section>`
+}
+function leadDialogsContent() {
+  const memberOptions = state.members.map((member) => `<option value="${member.user_id}">${esc(memberDisplayName(member.user_id))} · ${esc(memberRoleLabel(member.role))}</option>`).join('')
+  return `<dialog id="lead-dialog"><form id="lead-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CAPTAÇÃO · NOVO LEAD</p><h2>Registrar lead</h2></div><button type="button" class="icon-button" data-close-dialog="lead-dialog" aria-label="Fechar">×</button></div><div id="lead-notice" class="notice" hidden></div><div class="form-row"><label>Nome da pessoa ou empresa<input name="name" maxlength="160" placeholder="Nome do contato ou empresa"></label><label>Empresa (opcional)<input name="company_name" maxlength="160" placeholder="Empresa ou nome comercial"></label></div><div class="form-row"><label>Telefone / WhatsApp<input name="phone" type="tel" maxlength="40" placeholder="(87) 99999-9999"></label><label>E-mail<input name="email" type="email" maxlength="254" placeholder="contato@empresa.com"></label></div><div class="form-row"><label>Cidade<input name="city" required maxlength="100" value="Garanhuns"></label><label>UF<input name="state" required minlength="2" maxlength="2" value="PE"></label></div><div class="form-row"><label>Segmento<select name="segment" id="lead-segment">${segments.map(([key,label]) => `<option value="${key}">${esc(label)}</option>`).join('')}</select></label><label>Origem<select name="source">${leadSources.map(([key,label]) => `<option value="${key}">${esc(label)}</option>`).join('')}</select></label></div><label id="lead-custom-segment-field" hidden>Nome do segmento personalizado<input name="custom_segment" maxlength="80" placeholder="Descreva o segmento"></label><div class="form-row"><label>Temperatura<select name="temperature">${leadTemperatures.map(([key,label]) => `<option value="${key}" ${key === 'warm' ? 'selected' : ''}>${label}</option>`).join('')}</select></label><label>Status de abordagem<select name="status">${leadStatuses.filter(([key]) => !['forwarded','converted'].includes(key)).map(([key,label]) => `<option value="${key}">${label}</option>`).join('')}</select></label></div><label>Responsável<select name="assigned_to"><option value="">Sem responsável</option>${memberOptions}</select></label><label>Observações<textarea name="notes" rows="3" maxlength="2000" placeholder="Informações comerciais necessárias, sem dados sensíveis"></textarea></label><p class="tiny muted">O registro de lead não marca consentimento automaticamente. Confirme a autorização antes de converter os dados em contato do CRM.</p><div class="dialog-actions"><button type="button" class="button quiet" data-close-dialog="lead-dialog">Cancelar</button><button class="button primary" type="submit">Salvar lead</button></div></form></dialog>
+  <dialog id="lead-import-dialog"><form id="lead-import-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CAPTAÇÃO · IMPORTAÇÃO EM LOTE</p><h2>Importar leads</h2></div><button type="button" class="icon-button" data-close-dialog="lead-import-dialog" aria-label="Fechar">×</button></div><div id="lead-import-notice" class="notice" hidden></div><label>Cole uma lista ou CSV<textarea name="rows" required rows="9" placeholder="Uma pessoa ou empresa por linha; ou CSV com cabeçalho: nome,empresa,telefone,email,cidade,uf,segmento,segmento_personalizado,origem,temperatura,observacoes"></textarea></label><p id="lead-import-preview" class="tiny muted">Lista simples: um nome por linha. Importação limitada a 200 leads por vez.</p><div class="dialog-actions"><button type="button" class="button quiet" data-close-dialog="lead-import-dialog">Cancelar</button><button class="button primary" type="submit">Importar leads</button></div></form></dialog>
+  <dialog id="lead-convert-dialog"><form id="lead-convert-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CRM · CONVERSÃO DE LEAD</p><h2>Converter em oportunidade</h2></div><button type="button" class="icon-button" data-close-dialog="lead-convert-dialog" aria-label="Fechar">×</button></div><div id="lead-convert-notice" class="notice" hidden></div><input name="lead_id" type="hidden"><label>Título da oportunidade<input name="opportunity_title" required minlength="2" maxlength="180"></label><label class="consent-field"><input name="contact_consent_confirmed" type="checkbox" required>Confirmo que a pessoa autorizou o registro dos dados como contato e o acompanhamento comercial no CRM.</label><p class="tiny muted">A confirmação grava a data do consentimento no contato. Sem autorização confirmada, os dados não serão convertidos.</p><div class="dialog-actions"><button type="button" class="button quiet" data-close-dialog="lead-convert-dialog">Cancelar</button><button class="button primary" type="submit">Criar contato e oportunidade</button></div></form></dialog>
+  <dialog id="lead-whatsapp-dialog"><form id="lead-whatsapp-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">ABORDAGEM · WHATSAPP</p><h2>Revisar mensagem</h2></div><button type="button" class="icon-button" data-close-dialog="lead-whatsapp-dialog" aria-label="Fechar">×</button></div><div id="lead-whatsapp-notice" class="notice" hidden></div><input name="phone" type="hidden"><label>Mensagem inicial editável<textarea name="message" rows="5" maxlength="1000" required></textarea></label><p class="tiny muted">O WhatsApp será aberto com a mensagem preenchida; ela não será enviada automaticamente.</p><div class="dialog-actions"><button type="button" class="button quiet" data-close-dialog="lead-whatsapp-dialog">Cancelar</button><a id="lead-whatsapp-open" class="button primary" href="#" target="_blank" rel="noopener noreferrer">Abrir WhatsApp Web</a></div></form></dialog>`
+}
+function canManageLeads() {
+  return ['owner', 'admin', 'member'].includes(state.role)
+}
+function setLeadNotice(id, text, type = 'error') {
+  const box = document.querySelector(`#${id}`)
+  if (!box) return
+  box.textContent = text
+  box.dataset.type = type
+  box.hidden = !text
+}
+function openLeadDialog() {
+  if (!canManageLeads()) return message('Sua conta não tem permissão para cadastrar leads.')
+  const form = document.querySelector('#lead-form')
+  form.reset()
+  form.elements.city.value = 'Garanhuns'
+  form.elements.state.value = 'PE'
+  form.elements.assigned_to.value = state.session.user.id
+  document.querySelector('#lead-notice').hidden = true
+  updateLeadCustomSegmentField()
+  document.querySelector('#lead-dialog').showModal()
+}
+function updateLeadCustomSegmentField() {
+  const field = document.querySelector('#lead-custom-segment-field')
+  const input = field.querySelector('[name="custom_segment"]')
+  const isCustom = document.querySelector('#lead-segment').value === 'other'
+  field.hidden = !isCustom
+  input.required = isCustom
+}
+async function saveLead(event) {
+  event.preventDefault()
+  if (!canManageLeads()) return setLeadNotice('lead-notice', 'Sua conta não tem permissão para cadastrar leads.')
+  const form = new FormData(event.currentTarget)
+  const segment = String(form.get('segment') || 'services')
+  const customSegment = String(form.get('custom_segment') || '').trim()
+  const companyName = String(form.get('company_name') || '').trim()
+  const name = String(form.get('name') || '').trim() || companyName
+  const stateCode = String(form.get('state') || '').trim().toUpperCase()
+  if (!name) return setLeadNotice('lead-notice', 'Informe o nome da pessoa ou da empresa.')
+  if (name.length > 160 || companyName.length > 160) return setLeadNotice('lead-notice', 'Nome e empresa devem ter até 160 caracteres.')
+  if (!segments.some(([key]) => key === segment)) return setLeadNotice('lead-notice', 'Selecione um segmento válido.')
+  if (segment === 'other' && (customSegment.length < 2 || customSegment.length > 80)) return setLeadNotice('lead-notice', 'Informe o nome do segmento personalizado (2 a 80 caracteres).')
+  if (!/^[A-Z]{2}$/.test(stateCode)) return setLeadNotice('lead-notice', 'Informe uma UF válida com duas letras.')
+  const payload = {
+    organization_id: state.orgId,
+    name,
+    company_name: companyName || null,
+    phone: String(form.get('phone') || '').trim() || null,
+    email: String(form.get('email') || '').trim().toLowerCase() || null,
+    city: String(form.get('city') || '').trim(),
+    state: stateCode,
+    segment,
+    custom_segment: segment === 'other' ? customSegment : null,
+    source: String(form.get('source') || ''),
+    temperature: String(form.get('temperature') || 'warm'),
+    status: String(form.get('status') || 'new'),
+    assigned_to: String(form.get('assigned_to') || '') || null,
+    notes: String(form.get('notes') || '').trim() || null,
+    created_by: state.session.user.id,
+  }
+  const button = event.currentTarget.querySelector('[type="submit"]')
+  button.disabled = true
+  const { error } = await supabase.from('leads').insert(payload)
+  button.disabled = false
+  if (error) return setLeadNotice('lead-notice', dbError(error))
+  document.querySelector('#lead-dialog').close()
+  await refreshWorkspace()
+  message('Lead registrado.', 'success')
+}
+function openLeadImportDialog() {
+  if (!canManageLeads()) return message('Sua conta não tem permissão para importar leads.')
+  const form = document.querySelector('#lead-import-form')
+  form.reset()
+  document.querySelector('#lead-import-notice').hidden = true
+  document.querySelector('#lead-import-preview').textContent = 'Lista simples: um nome por linha. Importação limitada a 200 leads por vez.'
+  document.querySelector('#lead-import-dialog').showModal()
+}
+function normalizeLeadToken(value) {
+  return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '')
+}
+function parseLeadCsvLine(line, delimiter) {
+  const cells = []
+  let value = ''
+  let quoted = false
+  for (let index = 0; index < line.length; index += 1) {
+    const character = line[index]
+    if (character === '"' && quoted && line[index + 1] === '"') { value += '"'; index += 1 }
+    else if (character === '"') quoted = !quoted
+    else if (character === delimiter && !quoted) { cells.push(value.trim()); value = '' }
+    else value += character
+  }
+  cells.push(value.trim())
+  return cells
+}
+function parseLeadImport(text) {
+  const lines = String(text || '').split(/\r\n|\n|\r/).filter((line) => line.trim())
+  if (!lines.length) return { rows: [], errors: ['Cole pelo menos um lead.'] }
+  const delimiters = [',', ';', '\t', '|']
+  const delimiterCounts = delimiters.map((delimiter) => {
+    let quoted = false
+    let count = 0
+    for (let index = 0; index < lines[0].length; index += 1) {
+      if (lines[0][index] === '"' && lines[0][index + 1] === '"') index += 1
+      else if (lines[0][index] === '"') quoted = !quoted
+      else if (lines[0][index] === delimiter && !quoted) count += 1
+    }
+    return count
+  })
+  const delimiter = delimiters[delimiterCounts.indexOf(Math.max(...delimiterCounts))]
+  const parsed = lines.map((line) => parseLeadCsvLine(line, delimiter))
+  const aliases = {
+    name: ['nome', 'name', 'lead', 'contato'],
+    company_name: ['empresa', 'company', 'empresaouorganizacao'],
+    phone: ['telefone', 'whatsapp', 'fone', 'phone'],
+    email: ['email', 'correioeletronico'],
+    city: ['cidade', 'city'],
+    state: ['uf', 'estado', 'state'],
+    segment: ['segmento', 'segment'],
+    custom_segment: ['segmentopersonalizado', 'customsegment'],
+    source: ['origem', 'source'],
+    temperature: ['temperatura', 'temperature', 'prioridade'],
+    notes: ['observacoes', 'notas', 'notes'],
+  }
+  const firstHeader = parsed[0].map(normalizeLeadToken)
+  const hasHeader = firstHeader.some((cell) => Object.values(aliases).some((names) => names.includes(cell)))
+  const headerIndexes = {}
+  if (hasHeader) {
+    for (const [field, names] of Object.entries(aliases)) headerIndexes[field] = firstHeader.findIndex((cell) => names.includes(cell))
+  }
+  const positions = ['name', 'company_name', 'phone', 'email', 'city', 'state', 'segment', 'custom_segment', 'source', 'temperature', 'notes']
+  const inputRows = parsed.slice(hasHeader ? 1 : 0)
+  const rows = []
+  const errors = []
+  if (inputRows.length > 200) errors.push('O limite é de 200 leads por importação.')
+  inputRows.slice(0, 200).forEach((cells, index) => {
+    const rowNumber = index + (hasHeader ? 2 : 1)
+    const value = (field) => {
+      const columnIndex = hasHeader ? headerIndexes[field] : positions.indexOf(field)
+      return columnIndex < 0 ? '' : String(cells[columnIndex] || '').trim()
+    }
+    const name = value('name') || value('company_name')
+    if (!name) { errors.push(`Linha ${rowNumber}: informe nome ou empresa.`); return }
+    const rawSegment = value('segment')
+    const segmentToken = normalizeLeadToken(rawSegment)
+    const segment = rawSegment ? segments.find(([key, label]) => normalizeLeadToken(key) === segmentToken || normalizeLeadToken(label) === segmentToken)?.[0] : 'services'
+    if (!segment) { errors.push(`Linha ${rowNumber}: segmento "${rawSegment}" não reconhecido.`); return }
+    const rawSource = value('source')
+    const sourceToken = normalizeLeadToken(rawSource)
+    const source = rawSource ? leadSources.find(([key, label]) => normalizeLeadToken(key) === sourceToken || normalizeLeadToken(label) === sourceToken)?.[0] : 'bpo_outreach'
+    if (!source) { errors.push(`Linha ${rowNumber}: origem "${rawSource}" não reconhecida.`); return }
+    const rawTemperature = value('temperature')
+    const temperatureToken = normalizeLeadToken(rawTemperature)
+    const temperature = rawTemperature ? leadTemperatures.find(([key, label]) => normalizeLeadToken(key) === temperatureToken || normalizeLeadToken(label) === temperatureToken)?.[0] : 'warm'
+    if (!temperature) { errors.push(`Linha ${rowNumber}: temperatura "${rawTemperature}" não reconhecida.`); return }
+    const email = value('email').toLowerCase()
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { errors.push(`Linha ${rowNumber}: e-mail inválido.`); return }
+    const customSegment = value('custom_segment')
+    if (segment === 'other' && (customSegment.length < 2 || customSegment.length > 80)) { errors.push(`Linha ${rowNumber}: informe o segmento personalizado (2 a 80 caracteres).`); return }
+    const stateCode = (value('state') || 'PE').toUpperCase()
+    if (!/^[A-Z]{2}$/.test(stateCode)) { errors.push(`Linha ${rowNumber}: UF inválida.`); return }
+    const companyName = value('company_name')
+    const phone = value('phone')
+    const city = value('city') || 'Garanhuns'
+    const notes = value('notes')
+    if (name.length > 160 || companyName.length > 160 || phone.length > 40 || email.length > 254 || city.length > 100 || notes.length > 2000) {
+      errors.push(`Linha ${rowNumber}: um ou mais campos excedem o limite permitido.`)
+      return
+    }
+    rows.push({
+      name, company_name: companyName || null, phone: phone || null, email: email || null,
+      city, state: stateCode, segment, custom_segment: segment === 'other' ? customSegment : null,
+      source, temperature, status: 'new', assigned_to: state.session.user.id, notes: notes || null,
+    })
+  })
+  if (!inputRows.length) errors.push('O CSV precisa ter pelo menos uma linha de dados.')
+  return { rows, errors }
+}
+function updateLeadImportPreview() {
+  const { rows, errors } = parseLeadImport(document.querySelector('#lead-import-form').elements.rows.value)
+  const preview = document.querySelector('#lead-import-preview')
+  preview.textContent = errors.length
+    ? `${rows.length} lead(s) válido(s); ${errors.length} problema(s): ${errors.slice(0, 2).join(' ')}`
+    : `${rows.length} lead(s) prontos para importar.`
+}
+async function importLeads(event) {
+  event.preventDefault()
+  if (!canManageLeads()) return setLeadNotice('lead-import-notice', 'Sua conta não tem permissão para importar leads.')
+  const { rows, errors } = parseLeadImport(new FormData(event.currentTarget).get('rows'))
+  if (errors.length) return setLeadNotice('lead-import-notice', errors.slice(0, 4).join(' '))
+  if (!rows.length) return setLeadNotice('lead-import-notice', 'Não há linhas válidas para importar.')
+  const payload = rows.map((row) => ({ ...row, organization_id: state.orgId, created_by: state.session.user.id }))
+  const button = event.currentTarget.querySelector('[type="submit"]')
+  button.disabled = true
+  const { error } = await supabase.from('leads').insert(payload)
+  button.disabled = false
+  if (error) return setLeadNotice('lead-import-notice', dbError(error))
+  document.querySelector('#lead-import-dialog').close()
+  await refreshWorkspace()
+  message(`${rows.length} lead(s) importado(s).`, 'success')
+}
+function updateLeadFilters() {
+  state.leadFilters = {
+    search: document.querySelector('#lead-filter-search')?.value.trim() || '',
+    segment: document.querySelector('#lead-filter-segment')?.value || '',
+    source: document.querySelector('#lead-filter-source')?.value || '',
+    temperature: document.querySelector('#lead-filter-temperature')?.value || '',
+    status: document.querySelector('#lead-filter-status')?.value || '',
+  }
+  const list = document.querySelector('#leads-list')
+  if (list) list.innerHTML = filteredLeads().map((lead) => leadCard(lead, canManageLeads())).join('') || '<div class="tasks-empty">Nenhum lead corresponde aos filtros.</div>'
+  const count = document.querySelector('#lead-filter-count')
+  if (count) count.textContent = `${filteredLeads().length} lead(s)`
+}
+async function updateLeadField(leadId, field, value) {
+  if (!canManageLeads()) return message('Sua conta não tem permissão para atualizar leads.')
+  const allowed = field === 'status'
+    ? leadStatuses.filter(([key]) => !['forwarded','converted'].includes(key)).some(([key]) => key === value)
+    : field === 'temperature' && leadTemperatures.some(([key]) => key === value)
+  if (!allowed) return message('O status ou a temperatura selecionada não é válida.')
+  const result = field === 'status'
+    ? await supabase.rpc('update_lead_status', { p_lead_id: leadId, p_status: value })
+    : await supabase.from('leads').update({ temperature: value }).eq('organization_id', state.orgId).eq('id', leadId)
+  const { error } = result
+  if (error) return message(dbError(error))
+  await refreshWorkspace()
+}
+function normalizeWhatsAppNumber(value) {
+  const raw = String(value || '').trim()
+  let digits = raw.replace(/\D/g, '')
+  if (raw.startsWith('+')) return digits.length >= 8 && digits.length <= 15 ? digits : ''
+  if (digits.startsWith('55')) return digits.length >= 12 && digits.length <= 13 ? digits : ''
+  if (digits.length === 10 || digits.length === 11) digits = `55${digits}`
+  return digits.length === 12 || digits.length === 13 ? digits : ''
+}
+function openLeadWhatsAppDialog(leadId) {
+  const lead = state.leads.find((item) => item.id === leadId)
+  if (!lead) return
+  const phone = normalizeWhatsAppNumber(lead.phone)
+  if (!phone) return message('Informe um telefone brasileiro com DDD ou um número internacional com código do país.')
+  const form = document.querySelector('#lead-whatsapp-form')
+  form.reset()
+  form.elements.phone.value = phone
+  form.elements.message.value = `Olá, ${lead.name}! Tudo bem? Aqui é da equipe ${state.orgs.find((item) => item.id === state.orgId)?.display_name || 'O Escritório'}. Podemos conversar sobre as necessidades da sua empresa?`
+  document.querySelector('#lead-whatsapp-notice').hidden = true
+  updateLeadWhatsAppLink()
+  document.querySelector('#lead-whatsapp-dialog').showModal()
+}
+function updateLeadWhatsAppLink() {
+  const form = document.querySelector('#lead-whatsapp-form')
+  const link = document.querySelector('#lead-whatsapp-open')
+  const phone = normalizeWhatsAppNumber(form.elements.phone.value)
+  const text = String(form.elements.message.value || '').trim()
+  link.href = phone && text ? `https://wa.me/${phone}?text=${encodeURIComponent(text)}` : '#'
+  link.dataset.ready = String(Boolean(phone && text))
+  link.setAttribute('aria-disabled', String(!(phone && text)))
+  if (!phone) setLeadNotice('lead-whatsapp-notice', 'O telefone precisa incluir DDD (ou código internacional).')
+  else document.querySelector('#lead-whatsapp-notice').hidden = true
+}
+function openLeadConvertDialog(leadId) {
+  if (!canManageLeads()) return message('Sua conta não tem permissão para converter leads.')
+  const lead = state.leads.find((item) => item.id === leadId)
+  if (!lead || ['forwarded','converted','discarded'].includes(lead.status)) return
+  const form = document.querySelector('#lead-convert-form')
+  form.reset()
+  form.elements.lead_id.value = lead.id
+  form.elements.opportunity_title.value = `Prospecção · ${lead.company_name || lead.name}`.slice(0, 180)
+  document.querySelector('#lead-convert-notice').hidden = true
+  document.querySelector('#lead-convert-dialog').showModal()
+}
+async function convertLead(event) {
+  event.preventDefault()
+  if (!canManageLeads()) return setLeadNotice('lead-convert-notice', 'Sua conta não tem permissão para converter leads.')
+  const form = new FormData(event.currentTarget)
+  if (form.get('contact_consent_confirmed') !== 'on') return setLeadNotice('lead-convert-notice', 'Confirme a autorização antes de registrar o contato no CRM.')
+  const { data, error } = await supabase.rpc('convert_lead_to_opportunity', {
+    p_lead_id: String(form.get('lead_id') || ''),
+    p_opportunity_title: String(form.get('opportunity_title') || '').trim(),
+    p_contact_consent_confirmed: true,
+  })
+  if (error) return setLeadNotice('lead-convert-notice', dbError(error))
+  if (!data?.contact_id || !data?.opportunity_id) return setLeadNotice('lead-convert-notice', 'O banco não confirmou a criação do contato e da oportunidade.')
+  document.querySelector('#lead-convert-dialog').close()
+  await refreshWorkspace()
+  applyWorkspaceView('opportunities', { pushHistory: true })
+  message('Lead convertido; o contato e a oportunidade foram criados no funil.', 'success')
+}
+function openLeadForwardDialog(leadId) {
+  if (!canManageLeads()) return message('Sua conta não tem permissão para encaminhar leads.')
+  const lead = state.leads.find((item) => item.id === leadId)
+  if (!lead || ['forwarded','converted','discarded'].includes(lead.status)) return
+  if (!state.partners.length) return message('Não há perfis de parceiros publicados para encaminhar este lead.')
+  const summary = `Demanda comercial no segmento ${leadSegmentLabel(lead)} em ${lead.city}/${lead.state}.`
+  openPartnerRequestDialog('', summary, lead.id)
+}
 async function saveOpportunity(event) {
   event.preventDefault()
   const form = new FormData(event.currentTarget)
@@ -1004,14 +1457,14 @@ function dbError(error) {
   return error.message || 'Não foi possível concluir a operação.'
 }
 async function refreshWorkspace() {
-  try { await loadOrganizations(); await loadMembers(); await loadOpportunities(); await loadTasks(); await loadContacts(); await loadReceivables(); await loadPayables(); await loadServiceCatalog(); await loadPartnerNetwork(); await loadReservations(); renderWorkspace() }
+  try { await loadOrganizations(); await loadMembers(); await loadOpportunities(); await loadTasks(); await loadContacts(); await loadLeads(); await loadReceivables(); await loadPayables(); await loadServiceCatalog(); await loadPartnerNetwork(); await loadReservations(); renderWorkspace() }
   catch (error) { app.querySelector('#notice')?.removeAttribute('hidden'); message(dbError(error)) }
 }
 async function loadWorkspace() {
   try {
     await loadOrganizations()
     if (!state.orgs.length) return renderEmptyOrg()
-    await loadMembers(); await loadOpportunities(); await loadTasks(); await loadContacts(); await loadReceivables(); await loadPayables(); await loadServiceCatalog(); await loadPartnerNetwork(); await loadReservations(); renderWorkspace()
+    await loadMembers(); await loadOpportunities(); await loadTasks(); await loadContacts(); await loadLeads(); await loadReceivables(); await loadPayables(); await loadServiceCatalog(); await loadPartnerNetwork(); await loadReservations(); renderWorkspace()
   } catch (error) {
     renderAuth(); message(dbError(error))
   }
