@@ -21,11 +21,13 @@
 - Espaços Físicos: Cadastro de salas, mesas e estúdio de podcast, com agenda e bloqueio de conflito de horários.
 - Painel Gerencial: Visão geral com indicadores do funil, checklist de primeiros passos e quadro de pendências operacionais.
 - Captação e Prospecção de Leads: módulo implementado na aplicação com cadastro individual e em lote (lista/CSV), filtros, indicadores, abordagem pelo WhatsApp, conversão em contato/oportunidade com confirmação de consentimento e encaminhamento autorizado à rede de parceiros.
+- Estabilização Operacional, LGPD e Backup Gratuito: implementação concluída no repositório. A aba Contatos exibe o estado e a data da autorização LGPD; proprietários e administradores podem anonimizar dados pessoais mantendo o histórico financeiro/estatístico. Reservas têm verificação antecipada e bloqueio de sobreposição no banco; cobranças vinculadas a oportunidades têm proteção contra duplicidade. A aba Dados, LGPD e Backup exporta manualmente um JSON completo e três CSVs no navegador, sem depender de backups pagos ou automáticos.
 
 ## 4. Estado do Banco e Próximas Etapas
-- A migration `20261218170300_lead_capture_prospecting.sql` cria a tabela de leads, as políticas RLS por organização e as funções transacionais para conversão e encaminhamento. O arquivo inclui o recarregamento do cache de schema do PostgREST.
-- A migration de leads ainda precisa ser executada no SQL Editor do Supabase. Até essa execução, as operações do módulo não foram validadas contra a tabela de leads na nuvem.
+- No Supabase atualmente configurado na aplicação, o módulo de leads foi consultado com sucesso e a tela de prospecção abriu com filtros ativos. O login, a conexão com o banco e o acesso existente também haviam sido validados anteriormente.
+- A migration `20261218170300_lead_capture_prospecting.sql` cria a tabela de leads, as políticas RLS por organização e as funções transacionais para conversão e encaminhamento. A tabela está disponível na conexão testada.
+- A migration `20261218182100_operational_stability_lgpd.sql` adiciona a anonimização protegida e auditada, a consulta de conflito de reservas e o bloqueio de cobranças duplicadas. A aplicação atual ainda não detecta a coluna de anonimização; essa migration precisa ser executada no SQL Editor do Supabase antes de considerar essas proteções ativas.
 - Próximas Etapas:
-  1. Executar a migration de leads no SQL Editor do Supabase e confirmar que ela terminou sem erros.
-  2. Testar no ambiente conectado ao Supabase o cadastro, a importação, a conversão com consentimento e o encaminhamento autorizado.
-  3. Concluir a estabilização do ERP (LGPD, regras de cobrança/reservas e backup no plano gratuito) e estruturar a operação piloto em Garanhuns/PE.
+  1. Executar `20261218182100_operational_stability_lgpd.sql` no SQL Editor do Supabase e confirmar que terminou sem erros.
+  2. Testar no ambiente conectado ao Supabase a anonimização, reservas sem conflito e cobranças sem duplicidade; confirmar também a exportação dos arquivos.
+  3. Estruturar a operação piloto em Garanhuns/PE usando a rotina de backup manual compatível com o plano gratuito.

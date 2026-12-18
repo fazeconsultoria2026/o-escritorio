@@ -72,7 +72,7 @@ const opportunityFieldsBySegment = {
   music: [['performance_type','Formato da apresentação'],['event_date','Data do evento','date'],['event_city','Cidade do evento'],['audience_size','Público estimado'],['event_structure','Estrutura necessária']],
   other: [['need_category','Produto ou serviço solicitado'],['delivery_format','Formato de atendimento'],['target_date','Prazo desejado','date']],
 }
-let state = { session: null, orgs: [], orgId: '', opportunities: [], tasks: [], contacts: [], leads: [], leadsSchemaReady: true, leadFilters: { search: '', segment: '', source: '', temperature: '', status: '' }, receivables: [], payables: [], receivablesSchemaReady: true, payablesSchemaReady: true, members: [], invitationCode: '', services: [], publicServices: [], editingServiceId: '', partners: [], ownPartnerProfile: null, partnerRequests: [], bookableResources: [], reservations: [], reservationSchemaReady: true, role: '', busy: false, editingContactId: '', activeView: 'overview' }
+let state = { session: null, orgs: [], orgId: '', opportunities: [], tasks: [], contacts: [], contactPrivacySchemaReady: false, leads: [], leadsSchemaReady: true, leadFilters: { search: '', segment: '', source: '', temperature: '', status: '' }, receivables: [], payables: [], receivablesSchemaReady: true, payablesSchemaReady: true, members: [], invitationCode: '', services: [], publicServices: [], editingServiceId: '', partners: [], ownPartnerProfile: null, partnerRequests: [], bookableResources: [], reservations: [], reservationSchemaReady: true, role: '', busy: false, editingContactId: '', activeView: 'overview' }
 
 const workspaceViews = {
   overview: { hash: '#overview', label: 'Visão geral', eyebrow: 'PAINEL DE OPERAÇÃO' },
@@ -83,6 +83,7 @@ const workspaceViews = {
   team: { hash: '#team', label: 'Equipe', eyebrow: 'ESPAÇO DE TRABALHO' },
   partners: { hash: '#partners', label: 'Rede de parceiros', eyebrow: 'ECOSSISTEMA' },
   reservations: { hash: '#reservations', label: 'Espaços e reservas', eyebrow: 'AGENDA DE ESPAÇOS' },
+  data: { hash: '#data', label: 'Dados, LGPD e Backup', eyebrow: 'PRIVACIDADE · EXPORTAÇÃO' },
 }
 
 function workspaceViewFromHash() {
@@ -117,6 +118,7 @@ function applyWorkspaceView(view = 'overview', { pushHistory = false, scrollToTo
     team: 'Gerencie os acessos e convites deste espaço de trabalho.',
     partners: 'Encontre serviços e acompanhe solicitações entre parceiros.',
     reservations: 'Consulte espaços disponíveis e pedidos de reserva.',
+    data: 'Exporte os dados da organização e acompanhe as ações de privacidade.',
   }
   layout.querySelector('[data-page-title]').textContent = config.label
   layout.querySelector('[data-page-eyebrow]').textContent = config.eyebrow
@@ -331,11 +333,21 @@ async function loadTasks() {
 }
 
 async function loadContacts() {
-  if (!state.orgId) return
+  if (!state.orgId) { state.contacts = []; return }
   const { data, error } = await supabase.from('contacts')
-    .select('id,display_name,company_name,contact_kind,email,phone,source,notes,contact_consent_at,created_at')
+    .select('id,display_name,company_name,contact_kind,email,phone,source,notes,contact_consent_at,anonymized_at,created_at')
     .eq('organization_id', state.orgId).order('created_at', { ascending: false }).limit(300)
+  if (error && ['42703', 'PGRST204'].includes(error.code)) {
+    const fallback = await supabase.from('contacts')
+      .select('id,display_name,company_name,contact_kind,email,phone,source,notes,contact_consent_at,created_at')
+      .eq('organization_id', state.orgId).order('created_at', { ascending: false }).limit(300)
+    if (fallback.error) throw fallback.error
+    state.contacts = (fallback.data || []).map((contact) => ({ ...contact, anonymized_at: null }))
+    state.contactPrivacySchemaReady = false
+    return
+  }
   if (error) throw error
+  state.contactPrivacySchemaReady = true
   state.contacts = data || []
 }
 async function loadLeads() {
@@ -475,6 +487,7 @@ function renderWorkspace() {
       <section class="partners-panel" id="partners"><div class="panel-heading"><div><h2>Rede de parceiros</h2><p>Encontre serviços dentro do ecossistema e apresente sua própria organização</p></div><button class="button primary" id="manage-partner-profile" ${['owner','admin'].includes(state.role) ? '' : 'disabled'}>${state.ownPartnerProfile ? 'Editar meu perfil' : 'Criar meu perfil'}</button></div><div class="own-profile-note">${state.ownPartnerProfile ? `<b>${esc(state.ownPartnerProfile.public_name || org?.display_name)}</b><span>${state.ownPartnerProfile.status === 'published' ? 'Perfil publicado no catálogo' : 'Perfil em rascunho, ainda não aparece para parceiros'}</span>` : '<span>Publique um perfil para que outras organizações encontrem seus serviços.</span>'}</div><div class="panel-heading service-catalog-heading"><div><h2>Meus serviços</h2><p>Ofertas e valores iniciais desta organização. Ao publicar o perfil, serviços ativos aparecem para os parceiros.</p></div><button class="button outline" id="new-service" ${['owner','admin'].includes(state.role) ? '' : 'disabled'}>Adicionar serviço</button></div><div class="service-catalog-list">${serviceCatalogContent(state.services)}</div><div class="panel-heading public-catalog-heading"><div><h2>Serviços dos parceiros</h2><p>Ofertas ativas de organizações com perfil publicado</p></div><span>${state.publicServices.length} serviços</span></div><div class="public-service-grid">${state.publicServices.length ? state.publicServices.map(publicServiceCard).join('') : '<div class="tasks-empty">Ainda não há serviços públicos cadastrados por parceiros.</div>'}</div><div class="partner-grid">${state.partners.length ? state.partners.map((partner) => partnerCard(partner, canCreate)).join('') : '<div class="tasks-empty">Ainda não há perfis publicados de outras organizações. Convide parceiros para apresentarem seus serviços aqui.</div>'}</div><div class="panel-heading request-heading"><div><h2>Pedidos de serviço</h2><p>Pedidos enviados e recebidos por esta organização</p></div></div><div class="request-list">${partnerRequestsContent(state.partnerRequests)}</div></section>
       <section class="reservations-panel" id="reservations"><div class="panel-heading"><div><h2>Espaços e reservas</h2><p>Salas de reunião, mesas privativas e estúdio de podcast</p></div><button class="button primary" id="new-resource" ${['owner','admin'].includes(state.role) ? '' : 'disabled'}>Cadastrar espaço</button></div>${state.reservationSchemaReady ? `<div class="reservation-columns"><div><h3>Espaços disponíveis</h3><div class="resource-grid">${state.bookableResources.filter((resource) => resource.active).length ? state.bookableResources.filter((resource) => resource.active).map(resourceCard).join('') : '<div class="tasks-empty">Nenhum espaço cadastrado ainda. Cadastre as salas, mesas ou o estúdio disponíveis.</div>'}</div></div><div><h3>Reservas e solicitações</h3><div class="reservation-list">${state.reservations.length ? state.reservations.map(reservationCard).join('') : '<div class="tasks-empty">Nenhuma reserva neste espaço de trabalho.</div>'}</div></div></div>` : '<div class="reservation-setup"><b>Preparando agenda de reservas</b><p>A estrutura segura de reservas está no repositório. Aplique a nova migração SQL no projeto Supabase para ativar este módulo.</p></div>'}</section>
       ${leadsPanelContent(canCreate)}
+      ${dataManagementPanel()}
       <p class="privacy-note">Os dados são isolados por organização. Um pedido só é enviado após você autorizar o compartilhamento do texto com o parceiro escolhido.</p></div></main></div>
     <dialog id="opportunity-dialog"><form id="opportunity-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CRM · NOVO REGISTRO</p><h2>Nova oportunidade</h2></div><button type="button" class="icon-button" id="close-dialog" aria-label="Fechar">×</button></div><div id="dialog-notice" class="notice" hidden></div><label>Vincular contato existente<select name="contact_id" id="opportunity-contact"><option value="">Cadastrar um novo contato</option>${state.contacts.map((contact) => `<option value="${contact.id}">${esc(contact.display_name)}${contact.company_name ? ` · ${esc(contact.company_name)}` : ''}</option>`).join('')}</select></label><div id="opportunity-new-contact-fields"><label>Nome do contato<input name="contact_name" required maxlength="160" placeholder="Nome da pessoa ou empresa"></label><label>Empresa (opcional)<input name="company_name" maxlength="160" placeholder="Razão ou nome comercial"></label></div><div id="opportunity-segment-fields"></div><label>O que essa pessoa precisa?<input name="title" required maxlength="180" placeholder="Ex.: Consultoria para abertura de empresa"></label><div class="form-row"><label>Etapa<select name="stage">${stagesForOrg().map(([key, label]) => `<option value="${key}">${label}</option>`).join('')}</select></label><label>Valor estimado (R$)<input name="expected_value" type="number" min="0" step="0.01" value="0"></label></div><div class="form-row"><label>Origem<input name="source" placeholder="Indicação, evento…"></label><label>Próximo contato<input name="next_action_at" type="date"></label></div><p class="tiny muted">Informe apenas dados operacionais necessários. Não registre prontuários, dados sensíveis ou informações sigilosas neste CRM.</p><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-dialog">Cancelar</button><button class="button primary" type="submit">Salvar oportunidade</button></div></form></dialog>
     <dialog id="task-dialog"><form id="task-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CRM · ACOMPANHAMENTO</p><h2>Nova tarefa</h2><p id="task-opportunity-label" class="muted"></p></div><button type="button" class="icon-button" id="close-task-dialog" aria-label="Fechar">×</button></div><div id="task-notice" class="notice" hidden></div><input name="opportunity_id" type="hidden"><label>O que precisa ser feito?<input name="title" required maxlength="180" placeholder="Ex.: Ligar para apresentar a proposta"></label><label>Observações (opcional)<textarea name="description" rows="3" maxlength="2000" placeholder="Detalhes para orientar o acompanhamento"></textarea></label><div class="form-row"><label>Responsável<select name="assigned_to"><option value="">Sem responsável</option>${state.members.map((member) => `<option value="${member.user_id}">${esc(memberDisplayName(member.user_id))} · ${esc(memberRoleLabel(member.role))}</option>`).join('')}</select></label><label>Prazo<input name="due_at" type="date"></label></div><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-task-dialog">Cancelar</button><button class="button primary" type="submit">Salvar acompanhamento</button></div></form></dialog>
@@ -488,9 +501,12 @@ function renderWorkspace() {
     <dialog id="reservation-dialog"><form id="reservation-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">AGENDA · SOLICITAÇÃO</p><h2 id="reservation-title">Reservar espaço</h2></div><button type="button" class="icon-button" id="close-reservation" aria-label="Fechar">×</button></div><div id="reservation-notice" class="notice" hidden></div><input name="resource_id" type="hidden"><label>Data e hora inicial<input name="starts_at" type="datetime-local" required></label><label>Data e hora final<input name="ends_at" type="datetime-local" required></label><label>Finalidade<textarea name="purpose" rows="3" required minlength="3" maxlength="500" placeholder="Ex.: reunião com cliente ou gravação de episódio"></textarea></label><p class="tiny muted">A reserva fica pendente até a confirmação da equipe do espaço. O sistema impede sobreposição de horários.</p><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-reservation">Cancelar</button><button class="button primary" type="submit">Solicitar reserva</button></div></form></dialog>
     <dialog id="service-dialog"><form id="service-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CATÁLOGO DA ORGANIZAÇÃO</p><h2 id="service-dialog-title">Adicionar serviço</h2></div><button type="button" class="icon-button" id="close-service" aria-label="Fechar">×</button></div><div id="service-notice" class="notice" hidden></div><label>Nome do serviço<input name="name" required maxlength="160" placeholder="Ex.: Consultoria para abertura de empresa"></label><label>Descrição<textarea name="description" rows="4" maxlength="1000" placeholder="Explique o que está incluído e para quem é indicado"></textarea></label><label>Preço inicial (opcional)<input name="price_from" type="number" min="0" step="0.01" placeholder="0,00"></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-service">Cancelar</button><button class="button primary" type="submit">Salvar serviço</button></div></form></dialog>`
   app.querySelector('.side-nav').insertAdjacentHTML('beforeend', '<a class="nav-item" data-view="leads" href="#leads"><span>◎</span>Prospecção de Leads</a>')
+  app.querySelector('.side-nav').insertAdjacentHTML('beforeend', '<a class="nav-item" data-view="data" href="#data"><span>▤</span>Dados, LGPD e Backup</a>')
   app.insertAdjacentHTML('beforeend', leadDialogsContent())
+  app.insertAdjacentHTML('beforeend', dataPrivacyDialogsContent())
   setupWorkspaceViews()
   setupLeadInteractions(canCreate)
+  setupDataInteractions()
   document.querySelector('#org-select').addEventListener('change', async (event) => { state.orgId = event.target.value; state.role = state.orgs.find((item) => item.id === state.orgId)?.role || ''; await refreshWorkspace() })
   document.querySelector('#logout').addEventListener('click', () => supabase.auth.signOut())
   document.querySelector('#new-opportunity').addEventListener('click', () => openOpportunityDialog())
@@ -582,6 +598,7 @@ function setupWorkspaceViews() {
     team: ['.team-panel'],
     partners: ['.partners-panel'],
     reservations: ['.reservations-panel'],
+    data: ['.data-panel'],
   }
   for (const [view, selectors] of Object.entries(sectionsByView)) {
     for (const selector of selectors) app.querySelectorAll(selector).forEach((section) => { section.dataset.moduleView = view })
@@ -649,17 +666,21 @@ function payableCard(item) {
   const status = item.status === 'paid' ? 'Paga' : item.status === 'cancelled' ? 'Cancelada' : overdue ? 'Em atraso' : 'Em aberto'
   return `<article class="receivable-row"><div class="receivable-copy"><b>${esc(item.description)}</b><span>${esc(item.supplier_name)} · Vencimento ${new Intl.DateTimeFormat('pt-BR').format(due)}</span></div><strong>${money(item.amount)}</strong><span class="result-badge ${item.status === 'paid' ? 'won' : overdue ? 'lost' : ''}">${status}</span>${item.status === 'open' ? `<button class="button quiet mark-payable-paid" data-id="${item.id}" ${['owner','admin','member'].includes(state.role) ? '' : 'disabled'}>Registrar pagamento</button>` : ''}</article>`
 }
-function openReceivableDialog(opportunityId = '') {
+async function openReceivableDialog(opportunityId = '') {
   const form = document.querySelector('#receivable-form')
   form.reset()
   document.querySelector('#receivable-notice').hidden = true
   if (opportunityId) {
     const opportunity = state.opportunities.find((item) => item.id === opportunityId)
-    if (opportunity) {
-      form.elements.description.value = opportunity.title
-      form.elements.opportunity_id.value = opportunity.id
-      form.elements.contact_id.value = opportunity.contact_id || ''
-    }
+    if (!opportunity) return message('Não foi possível localizar a oportunidade selecionada.')
+    const { data: existingReceivable, error } = await supabase.from('receivables')
+      .select('id,status').eq('organization_id', state.orgId).eq('opportunity_id', opportunity.id)
+      .neq('status', 'cancelled').limit(1).maybeSingle()
+    if (error) return message(dbError(error))
+    if (existingReceivable) return message(`Já existe uma cobrança (${statusLabel([['open','em aberto'],['paid','recebida']], existingReceivable.status)}) para esta oportunidade. Nenhuma duplicata foi criada.`)
+    form.elements.description.value = opportunity.title
+    form.elements.opportunity_id.value = opportunity.id
+    form.elements.contact_id.value = opportunity.contact_id || ''
   }
   document.querySelector('#receivable-dialog').showModal()
 }
@@ -669,8 +690,20 @@ async function saveReceivable(event) {
   const form = new FormData(event.currentTarget)
   const amount = Number(form.get('amount'))
   if (!Number.isFinite(amount) || amount <= 0) return setReceivableMessage('Informe um valor maior que zero.')
-  const { error } = await supabase.from('receivables').insert({ organization_id: state.orgId, description: String(form.get('description') || '').trim(), amount, due_date: form.get('due_date'), contact_id: form.get('contact_id') || null, opportunity_id: form.get('opportunity_id') || null })
-  if (error) return setReceivableMessage(dbError(error))
+  const opportunityId = String(form.get('opportunity_id') || '')
+  let contactId = String(form.get('contact_id') || '') || null
+  if (opportunityId) {
+    const { data: existingReceivable, error: existingError } = await supabase.from('receivables')
+      .select('id,status').eq('organization_id', state.orgId).eq('opportunity_id', opportunityId)
+      .neq('status', 'cancelled').limit(1).maybeSingle()
+    if (existingError) return setReceivableMessage(dbError(existingError))
+    if (existingReceivable) return setReceivableMessage('Já existe um lançamento ativo para esta oportunidade. Revise-o antes de preparar outra cobrança.')
+    const opportunity = state.opportunities.find((item) => item.id === opportunityId)
+    if (!opportunity) return setReceivableMessage('A oportunidade vinculada não foi encontrada.')
+    contactId = opportunity.contact_id || null
+  }
+  const { error } = await supabase.from('receivables').insert({ organization_id: state.orgId, description: String(form.get('description') || '').trim(), amount, due_date: form.get('due_date'), contact_id: contactId, opportunity_id: opportunityId || null })
+  if (error) return setReceivableMessage(error.code === '23505' ? 'Já existe um lançamento ativo para esta oportunidade. Nenhuma duplicata foi criada.' : dbError(error))
   closeReceivableDialog(); await refreshWorkspace()
 }
 function setReceivableMessage(text) { const box = document.querySelector('#receivable-notice'); box.textContent = text; box.dataset.type = 'error'; box.hidden = false }
@@ -864,6 +897,14 @@ async function saveReservation(event) {
   const startClock = `${String(startsAt.getHours()).padStart(2,'0')}:${String(startsAt.getMinutes()).padStart(2,'0')}`
   const endClock = `${String(endsAt.getHours()).padStart(2,'0')}:${String(endsAt.getMinutes()).padStart(2,'0')}`
   if (startsAt.toDateString() !== endsAt.toDateString() || startClock < String(resource.opening_time).slice(0,5) || endClock > String(resource.closing_time).slice(0,5)) return setReservationMessage(`Escolha um horário dentro do funcionamento: ${String(resource.opening_time).slice(0,5)} às ${String(resource.closing_time).slice(0,5)} no mesmo dia.`)
+  const { data: hasConflict, error: conflictError } = await supabase.rpc('check_space_reservation_conflict', {
+    p_requesting_organization_id: state.orgId,
+    p_resource_id: resource.id,
+    p_starts_at: startsAt.toISOString(),
+    p_ends_at: endsAt.toISOString(),
+  })
+  if (conflictError) return setReservationMessage(dbError(conflictError))
+  if (hasConflict) return setReservationMessage('Esse horário já está ocupado. Escolha outro horário para continuar.')
   const { error } = await supabase.from('space_reservations').insert({ resource_id: resource.id, requesting_organization_id: state.orgId, starts_at: startsAt.toISOString(), ends_at: endsAt.toISOString(), purpose: String(form.get('purpose') || '').trim() })
   if (error) return setReservationMessage(error.code === '23P01' ? 'Esse horário acabou de ser reservado. Escolha outro horário.' : dbError(error))
   closeReservationDialog(); await refreshWorkspace()
@@ -895,11 +936,17 @@ function opportunityDetailsSummary(details = {}) {
 function closedOpportunityRow(item) {
   const won = item.status === 'won'
   const contact = item.contacts?.company_name || item.contacts?.display_name || 'Contato'
-  return `<article class="task-card result-row"><div class="task-copy"><b>${esc(item.title)}</b><span>${esc(contact)} · ${money(item.expected_value)}</span>${!won && item.loss_reason ? `<p>Motivo: ${esc(item.loss_reason)}</p>` : ''}</div><span class="result-badge ${won ? 'won' : 'lost'}">${won ? 'Ganha' : 'Perdida'}</span>${won && state.receivablesSchemaReady && ['owner','admin','member'].includes(state.role) ? `<button class="button outline create-receivable-from-opportunity" data-id="${item.id}">Preparar cobrança</button>` : ''}</article>`
+  const existingReceivable = state.receivables.find((receivable) => receivable.opportunity_id === item.id && receivable.status !== 'cancelled')
+  return `<article class="task-card result-row"><div class="task-copy"><b>${esc(item.title)}</b><span>${esc(contact)} · ${money(item.expected_value)}</span>${!won && item.loss_reason ? `<p>Motivo: ${esc(item.loss_reason)}</p>` : ''}</div><span class="result-badge ${won ? 'won' : 'lost'}">${won ? 'Ganha' : 'Perdida'}</span>${won && state.receivablesSchemaReady && ['owner','admin','member'].includes(state.role) ? `<button class="button outline create-receivable-from-opportunity" data-id="${item.id}">${existingReceivable ? 'Cobrança já preparada' : 'Preparar cobrança'}</button>` : ''}</article>`
 }
 function contactsContent(contacts, canEdit) {
   if (!contacts.length) return '<div class="tasks-empty">Nenhum contato cadastrado neste espaço.</div>'
-  return contacts.map((contact) => `<article class="contact-row" data-search="${esc([contact.display_name, contact.company_name, contact.email].filter(Boolean).join(' ').toLowerCase())}"><div class="contact-avatar">${esc((contact.display_name || '?')[0].toUpperCase())}</div><div class="contact-main"><b>${esc(contact.display_name)}</b><span>${esc(contact.company_name || (contact.contact_kind === 'company' ? 'Empresa' : 'Pessoa'))}</span></div><div class="contact-channel">${contact.email ? `<a href="mailto:${esc(contact.email)}">${esc(contact.email)}</a>` : ''}${contact.phone ? `<a href="tel:${esc(contact.phone)}">${esc(contact.phone)}</a>` : ''}</div><span class="contact-origin">${esc(contact.source || 'Origem não informada')}</span><button class="button quiet new-opportunity-for-contact" data-id="${contact.id}" ${canEdit ? '' : 'disabled'}>Nova oportunidade</button><button class="button quiet edit-contact" data-id="${contact.id}" ${canEdit ? '' : 'disabled'}>Editar</button></article>`).join('')
+  const canAnonymize = ['owner', 'admin'].includes(state.role)
+  return contacts.map((contact) => {
+    const consent = contact.contact_consent_at ? `Autorização LGPD confirmada em ${date(contact.contact_consent_at)}` : 'Autorização LGPD não registrada'
+    const anonymized = contact.anonymized_at ? `Dados anonimizados em ${date(contact.anonymized_at)}` : ''
+    return `<article class="contact-row" data-search="${esc([contact.display_name, contact.company_name, contact.email].filter(Boolean).join(' ').toLowerCase())}"><div class="contact-avatar">${esc((contact.display_name || '?')[0].toUpperCase())}</div><div class="contact-main"><b>${esc(contact.display_name)}</b><span>${esc(contact.company_name || (contact.contact_kind === 'company' ? 'Empresa' : 'Pessoa'))}</span><div class="contact-lgpd"><span>${esc(consent)}</span>${anonymized ? `<span>${esc(anonymized)}</span>` : ''}</div></div><div class="contact-channel">${contact.email ? `<a href="mailto:${esc(contact.email)}">${esc(contact.email)}</a>` : ''}${contact.phone ? `<a href="tel:${esc(contact.phone)}">${esc(contact.phone)}</a>` : ''}</div><span class="contact-origin">${esc(contact.source || 'Origem não informada')}</span><button class="button quiet new-opportunity-for-contact" data-id="${contact.id}" ${canEdit && !contact.anonymized_at ? '' : 'disabled'}>Nova oportunidade</button><button class="button quiet edit-contact" data-id="${contact.id}" ${canEdit && !contact.anonymized_at ? '' : 'disabled'}>Editar</button>${canAnonymize && !contact.anonymized_at ? `<button class="button quiet anonymize-contact" data-id="${contact.id}" ${state.contactPrivacySchemaReady ? '' : 'disabled'} title="${state.contactPrivacySchemaReady ? 'Remover dados pessoais e preservar o histórico' : 'Aplique a migration de estabilização e LGPD primeiro'}">Anonimizar Dados (LGPD)</button>` : ''}</article>`
+  }).join('')
 }
 function taskCard(task) {
   const deadline = task.due_at ? date(task.due_at) : 'Sem prazo'
@@ -1040,6 +1087,34 @@ function openContactDialog(contactId = '') {
   }
   document.querySelector('#contact-dialog').showModal()
 }
+function openContactAnonymizationDialog(contactId) {
+  if (!['owner', 'admin'].includes(state.role)) return message('Somente proprietários e administradores podem anonimizar contatos.')
+  if (!state.contactPrivacySchemaReady) return message('Aplique a migration de estabilização e LGPD antes de anonimizar contatos.')
+  const contact = state.contacts.find((item) => item.id === contactId)
+  if (!contact || contact.anonymized_at) return
+  const form = document.querySelector('#contact-anonymize-form')
+  form.reset()
+  form.elements.contact_id.value = contact.id
+  document.querySelector('#contact-anonymize-notice').hidden = true
+  document.querySelector('#contact-anonymize-dialog').showModal()
+}
+async function anonymizeContact(event) {
+  event.preventDefault()
+  if (!['owner', 'admin'].includes(state.role)) return setLeadNotice('contact-anonymize-notice', 'Somente proprietários e administradores podem anonimizar contatos.')
+  const button = event.currentTarget.querySelector('[type="submit"]')
+  button.disabled = true
+  try {
+    const { error } = await supabase.rpc('anonymize_contact', { p_contact_id: event.currentTarget.elements.contact_id.value })
+    if (error) return setLeadNotice('contact-anonymize-notice', dbError(error))
+    document.querySelector('#contact-anonymize-dialog').close()
+    await refreshWorkspace()
+    message('Dados pessoais anonimizados. O histórico financeiro foi preservado.', 'success')
+  } catch (error) {
+    setLeadNotice('contact-anonymize-notice', dbError(error))
+  } finally {
+    button.disabled = false
+  }
+}
 function closeContactDialog() { document.querySelector('#contact-dialog')?.close() }
 async function saveContact(event) {
   event.preventDefault()
@@ -1121,6 +1196,182 @@ function leadsPanelContent(canCreate) {
     ${state.leadsSchemaReady ? `<div class="lead-filters"><input id="lead-filter-search" type="search" value="${esc(state.leadFilters.search)}" placeholder="Buscar nome, empresa, telefone ou e-mail" aria-label="Buscar leads"><select id="lead-filter-segment"><option value="">Todos os segmentos</option>${segments.map(([key,label]) => `<option value="${key}" ${state.leadFilters.segment === key ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select><select id="lead-filter-source"><option value="">Todas as origens</option>${leadSources.map(([key,label]) => `<option value="${key}" ${state.leadFilters.source === key ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select><select id="lead-filter-temperature"><option value="">Todas as temperaturas</option>${leadTemperatures.map(([key,label]) => `<option value="${key}" ${state.leadFilters.temperature === key ? 'selected' : ''}>${label}</option>`).join('')}</select><select id="lead-filter-status"><option value="">Todos os status</option>${leadStatuses.map(([key,label]) => `<option value="${key}" ${state.leadFilters.status === key ? 'selected' : ''}>${label}</option>`).join('')}</select><span id="lead-filter-count">${filteredLeads().length} lead(s)</span></div><div class="leads-list" id="leads-list">${list}</div>` : `<div class="leads-list">${list}</div>`}
     <p class="lead-privacy-note">Registre somente dados comerciais necessários. A autorização de registro no CRM é solicitada e registrada no momento da conversão; o resumo enviado ao parceiro exige autorização separada.</p>
   </section>`
+}
+function dataManagementPanel() {
+  const canManage = ['owner', 'admin'].includes(state.role)
+  const exportDisabled = !canManage || !state.leadsSchemaReady
+  return `<section class="data-panel" id="data">
+    <div class="panel-heading"><div><h2>Dados, LGPD e Backup</h2><p>Exporte uma cópia manual dos dados da organização ativa.</p></div></div>
+    <div class="data-panel-content">
+      <p>Os arquivos são montados e baixados neste navegador. Para as planilhas, o navegador pode pedir autorização para baixar os três arquivos. Esta rotina não é um backup automático nem substitui uma cópia externa segura; não inclui arquivos do Supabase Storage.</p>
+      <div class="data-export-actions"><button type="button" class="button primary" id="export-backup-json" ${exportDisabled ? 'disabled' : ''}>Exportar Backup Completo (JSON)</button><button type="button" class="button outline" id="export-backup-csv" ${exportDisabled ? 'disabled' : ''}>Exportar Planilhas (CSV)</button></div>
+      ${!canManage ? '<p class="data-access-note">A exportação e a anonimização estão disponíveis somente para proprietários e administradores.</p>' : ''}
+      ${!state.leadsSchemaReady ? '<p class="data-access-note">Aplique a migration de captação de leads para habilitar o backup completo e incluir os leads nas planilhas.</p>' : ''}
+      ${!state.contactPrivacySchemaReady ? '<p class="data-access-note">A função de anonimização será ativada após aplicar a migration de estabilização e LGPD.</p>' : ''}
+      <p class="data-privacy-note">A anonimização remove dados pessoais do contato e dos registros comerciais vinculados, mantendo os identificadores e valores necessários ao histórico financeiro e estatístico. A ação é registrada no log e não pode ser desfeita.</p>
+    </div>
+  </section>`
+}
+function dataPrivacyDialogsContent() {
+  return `<dialog id="contact-anonymize-dialog"><form id="contact-anonymize-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">LGPD · ANONIMIZAÇÃO</p><h2>Anonimizar dados deste contato?</h2></div><button type="button" class="icon-button" data-close-dialog="contact-anonymize-dialog" aria-label="Fechar">×</button></div><div id="contact-anonymize-notice" class="notice" hidden></div><input name="contact_id" type="hidden"><p>O nome, a empresa, o e-mail, o telefone e as observações — além de dados pessoais em leads, tarefas e oportunidades vinculados — serão removidos ou substituídos. Valores, datas e vínculos financeiros serão preservados. Esta ação não pode ser desfeita.</p><div class="dialog-actions"><button type="button" class="button quiet" data-close-dialog="contact-anonymize-dialog">Cancelar</button><button class="button primary" type="submit">Confirmar anonimização</button></div></form></dialog>`
+}
+function setupDataInteractions() {
+  document.querySelectorAll('[data-close-dialog="contact-anonymize-dialog"]').forEach((button) => {
+    button.addEventListener('click', () => document.querySelector('#contact-anonymize-dialog')?.close())
+  })
+  document.querySelector('#export-backup-json').addEventListener('click', exportOrganizationBackup)
+  document.querySelector('#export-backup-csv').addEventListener('click', exportOrganizationCsv)
+  document.querySelector('#contact-anonymize-form').addEventListener('submit', anonymizeContact)
+  document.querySelector('#contacts-list').addEventListener('click', (event) => {
+    const button = event.target.closest?.('.anonymize-contact')
+    if (button && !button.disabled) openContactAnonymizationDialog(button.dataset.id)
+  })
+}
+async function fetchAllRows(queryFactory) {
+  const rows = []
+  for (let offset = 0; ; offset += 1000) {
+    const { data, error } = await queryFactory().range(offset, offset + 999)
+    if (error) throw error
+    rows.push(...(data || []))
+    if ((data || []).length < 1000) return rows
+  }
+}
+async function fetchOrganizationBackupData(organizationId, full = false) {
+  const rowsFor = (table, orderColumn = 'created_at') => fetchAllRows(() => supabase.from(table)
+    .select('*').eq('organization_id', organizationId).order(orderColumn, { ascending: true }).order('id', { ascending: true }))
+  const coreQueries = [
+    rowsFor('contacts'),
+    rowsFor('leads'),
+    rowsFor('opportunities'),
+    rowsFor('receivables'),
+    rowsFor('payables'),
+  ]
+  if (full) coreQueries.push(rowsFor('tasks'))
+  const [contacts, leads, opportunities, receivables, payables, ...taskRows] = await Promise.all(coreQueries)
+  const tasks = taskRows[0] || []
+  if (!full) return { contacts, leads, opportunities, receivables, payables }
+
+  const resources = await rowsFor('bookable_resources')
+  const resourceIds = resources.map((resource) => resource.id)
+  const [requestedReservations, hostedReservations] = await Promise.all([
+    fetchAllRows(() => supabase.from('space_reservations').select('*')
+      .eq('requesting_organization_id', organizationId).order('starts_at', { ascending: true }).order('id', { ascending: true })),
+    resourceIds.length
+      ? fetchAllRows(() => supabase.from('space_reservations').select('*')
+        .in('resource_id', resourceIds).order('starts_at', { ascending: true }).order('id', { ascending: true }))
+      : Promise.resolve([]),
+  ])
+  const reservationsById = new Map([...requestedReservations, ...hostedReservations].map((reservation) => [reservation.id, reservation]))
+  const organization = state.orgs.find((item) => item.id === organizationId)
+  return {
+    format_version: 1,
+    exported_at: new Date().toISOString(),
+    organization: organization ? {
+      id: organization.id,
+      display_name: organization.display_name,
+      segment: organization.segment,
+      custom_segment: organization.custom_segment || null,
+    } : { id: organizationId },
+    data: {
+      contacts, leads, opportunities, tasks, receivables, payables, bookable_resources: resources,
+      space_reservations: [...reservationsById.values()],
+    },
+  }
+}
+function downloadFile(filename, content, mimeType) {
+  const url = URL.createObjectURL(new Blob([content], { type: mimeType }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+function exportFilenamePart(value) {
+  return String(value || 'organizacao').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'organizacao'
+}
+function csvCell(value) {
+  let text = value === null || value === undefined ? '' : String(value)
+  if (/^[\s]*[=+\-@]/.test(text)) text = `'${text}`
+  return `"${text.replace(/"/g, '""')}"`
+}
+function makeCsv(headers, rows) {
+  return `\uFEFF${[headers, ...rows].map((row) => row.map(csvCell).join(';')).join('\r\n')}\r\n`
+}
+function statusLabel(options, value) {
+  return options.find(([key]) => key === value)?.[1] || value || ''
+}
+async function exportOrganizationBackup(event) {
+  if (!['owner', 'admin'].includes(state.role)) return message('Somente proprietários e administradores podem exportar os dados.')
+  if (!state.leadsSchemaReady) return message('Aplique a migration de leads antes de exportar o backup completo.')
+  const button = event.currentTarget
+  const organizationId = state.orgId
+  const orgName = state.orgs.find((item) => item.id === organizationId)?.display_name
+  button.disabled = true
+  try {
+    const backup = await fetchOrganizationBackupData(organizationId, true)
+    downloadFile(`backup-completo-${exportFilenamePart(orgName)}.json`, JSON.stringify(backup, null, 2), 'application/json;charset=utf-8')
+    message('Backup JSON da organização baixado.', 'success')
+  } catch (error) {
+    message(dbError(error))
+  } finally {
+    button.disabled = false
+  }
+}
+async function exportOrganizationCsv(event) {
+  if (!['owner', 'admin'].includes(state.role)) return message('Somente proprietários e administradores podem exportar os dados.')
+  if (!state.leadsSchemaReady) return message('Aplique a migration de leads antes de exportar as planilhas completas.')
+  const button = event.currentTarget
+  const organizationId = state.orgId
+  const orgName = state.orgs.find((item) => item.id === organizationId)?.display_name
+  button.disabled = true
+  try {
+    const { contacts, leads, opportunities, receivables, payables } = await fetchOrganizationBackupData(organizationId)
+    const contactsCsv = makeCsv(
+      ['ID', 'Nome', 'Empresa', 'Tipo', 'E-mail', 'Telefone', 'Origem', 'Consentimento LGPD', 'Data do consentimento', 'Data da anonimização', 'Criado em'],
+      contacts.map((contact) => [
+        contact.id, contact.display_name, contact.company_name, contact.contact_kind, contact.email, contact.phone,
+        contact.source, contact.contact_consent_at ? 'Confirmado' : 'Não registrado', contact.contact_consent_at,
+        contact.anonymized_at, contact.created_at,
+      ]),
+    )
+    const leadsCsv = makeCsv(
+      ['ID', 'Nome', 'Empresa', 'Telefone', 'E-mail', 'Cidade', 'UF', 'Segmento', 'Origem', 'Temperatura', 'Status', 'Observações', 'Criado em'],
+      leads.map((lead) => [
+        lead.id, lead.name, lead.company_name, lead.phone, lead.email, lead.city, lead.state,
+        leadSegmentLabel(lead), statusLabel(leadSources, lead.source), statusLabel(leadTemperatures, lead.temperature),
+        statusLabel(leadStatuses, lead.status), lead.notes, lead.created_at,
+      ]),
+    )
+    const contactsById = new Map(contacts.map((contact) => [contact.id, contact]))
+    const opportunitiesById = new Map(opportunities.map((opportunity) => [opportunity.id, opportunity]))
+    const financeRows = [
+      ...receivables.map((item) => {
+        const contact = contactsById.get(item.contact_id)
+        const opportunity = opportunitiesById.get(item.opportunity_id)
+        return ['A receber', item.id, item.description, contact?.display_name || '', opportunity?.title || '', item.amount, item.due_date, statusLabel([['open','Em aberto'],['paid','Recebida'],['cancelled','Cancelada']], item.status), item.paid_at, item.created_at]
+      }),
+      ...payables.map((item) => [
+        'A pagar', item.id, item.description, item.supplier_name, '', item.amount, item.due_date,
+        statusLabel([['open','Em aberto'],['paid','Paga'],['cancelled','Cancelada']], item.status), item.paid_at, item.created_at,
+      ]),
+    ]
+    const financeCsv = makeCsv(
+      ['Tipo', 'ID', 'Descrição', 'Contato ou fornecedor', 'Oportunidade', 'Valor', 'Vencimento', 'Status', 'Data da baixa', 'Criado em'],
+      financeRows,
+    )
+    const filenamePart = exportFilenamePart(orgName)
+    downloadFile(`contatos-${filenamePart}.csv`, contactsCsv, 'text/csv;charset=utf-8')
+    downloadFile(`leads-${filenamePart}.csv`, leadsCsv, 'text/csv;charset=utf-8')
+    downloadFile(`financeiro-${filenamePart}.csv`, financeCsv, 'text/csv;charset=utf-8')
+    message('Planilhas de contatos, leads e financeiro baixadas.', 'success')
+  } catch (error) {
+    message(dbError(error))
+  } finally {
+    button.disabled = false
+  }
 }
 function leadDialogsContent() {
   const memberOptions = state.members.map((member) => `<option value="${member.user_id}">${esc(memberDisplayName(member.user_id))} · ${esc(memberRoleLabel(member.role))}</option>`).join('')
