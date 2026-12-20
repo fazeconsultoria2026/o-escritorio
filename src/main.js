@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import QRCode from 'qrcode'
 import './style.css'
 
 const env = import.meta.env
@@ -85,7 +86,7 @@ const opportunityFieldsBySegment = {
   music: [['performance_type','Formato da apresentação'],['event_date','Data do evento','date'],['event_city','Cidade do evento'],['audience_size','Público estimado'],['event_structure','Estrutura necessária']],
   other: [['need_category','Produto ou serviço solicitado'],['delivery_format','Formato de atendimento'],['target_date','Prazo desejado','date']],
 }
-let state = { session: null, orgs: [], orgId: '', publicLeadSlug: '', publicLeadSlugSchemaReady: false, dailyLeadActivity: { lead_created: 0, whatsapp_sent: 0, followup_completed: 0 }, dailyLeadActivitySchemaReady: false, pilotMetrics: null, pilotGoals: { ...pilotGoalDefaults }, pilotSchemaReady: false, partnerLocationSchemaReady: false, partnerMatchIndex: [], opportunities: [], tasks: [], contacts: [], contactPrivacySchemaReady: false, leads: [], leadsSchemaReady: true, leadFilters: { search: '', segment: '', source: '', temperature: '', status: '' }, receivables: [], payables: [], receivablesSchemaReady: true, payablesSchemaReady: true, members: [], invitationCode: '', services: [], publicServices: [], editingServiceId: '', partners: [], ownPartnerProfile: null, partnerRequests: [], bookableResources: [], reservations: [], reservationSchemaReady: true, role: '', busy: false, editingContactId: '', activeView: 'overview' }
+let state = { session: null, orgs: [], orgId: '', publicLeadSlug: '', publicLeadSlugSchemaReady: false, dailyLeadActivity: { lead_created: 0, whatsapp_sent: 0, followup_completed: 0 }, dailyLeadActivitySchemaReady: false, pilotMetrics: null, pilotGoals: { ...pilotGoalDefaults }, pilotSchemaReady: false, partnerLocationSchemaReady: false, partnerMatchIndex: [], opportunities: [], tasks: [], contacts: [], contactPrivacySchemaReady: false, leads: [], leadsSchemaReady: true, leadFilters: { search: '', segment: '', source: '', temperature: '', status: '' }, receivables: [], payables: [], receivablesSchemaReady: true, payablesSchemaReady: true, members: [], invitationCode: '', services: [], publicServices: [], editingServiceId: '', partners: [], ownPartnerProfile: null, partnerRequests: [], bookableResources: [], reservations: [], reservationSchemaReady: true, spaceCreditPackages: [], spaceCreditClients: [], creditPackageSchemaReady: false, role: '', busy: false, editingContactId: '', activeView: 'overview' }
 
 const workspaceViews = {
   overview: { hash: '#overview', label: 'Visão geral', eyebrow: 'PAINEL DE OPERAÇÃO' },
@@ -576,17 +577,39 @@ async function loadPartnerNetwork() {
 
 async function loadReservations() {
   if (!state.orgId) return
-  const [resources, reservations] = await Promise.all([
+  state.spaceCreditPackages = []
+  state.spaceCreditClients = []
+  state.creditPackageSchemaReady = false
+  const expiration = await supabase.rpc('expire_space_credit_packages')
+  if (expiration.error && !['PGRST202', '42883'].includes(expiration.error.code)) throw expiration.error
+  const clientsPromise = ['owner', 'admin'].includes(state.role)
+    ? supabase.rpc('list_space_credit_clients', { p_organization_id: state.orgId })
+    : Promise.resolve({ data: [], error: null })
+  const [resources, reservations, packages, clients] = await Promise.all([
     supabase.from('bookable_resources').select('id,organization_id,organization_label,name,space_type,description,capacity,hourly_rate,opening_time,closing_time,active').order('name').limit(200),
-    supabase.from('space_reservations').select('id,resource_id,requesting_organization_id,starts_at,ends_at,status,purpose,created_at,bookable_resources(name,organization_id,organization_label,space_type,hourly_rate)').order('starts_at', { ascending: true }).limit(200),
+    supabase.from('space_reservations').select('id,resource_id,requesting_organization_id,starts_at,ends_at,status,purpose,created_at,credit_package_id,billed_hours,check_in_code,checked_in_at,bookable_resources(name,organization_id,organization_label,space_type,hourly_rate)').order('starts_at', { ascending: true }).limit(200),
+    supabase.from('space_credit_packages').select('id,organization_id,client_organization_id,client_organization_label,package_name,package_period,resource_type,total_hours,used_hours,valid_until,status').order('valid_until', { ascending: true }).limit(500),
+    clientsPromise,
   ])
-  const missing = [resources.error, reservations.error].find((error) => error && ['42P01','PGRST205'].includes(error.code))
+  const reservationMissingColumns = reservations.error && ['42703', 'PGRST204'].includes(reservations.error.code)
+  let reservationRows = reservations
+  if (reservationMissingColumns) {
+    reservationRows = await supabase.from('space_reservations')
+      .select('id,resource_id,requesting_organization_id,starts_at,ends_at,status,purpose,created_at,bookable_resources(name,organization_id,organization_label,space_type,hourly_rate)')
+      .order('starts_at', { ascending: true }).limit(200)
+  }
+  const missing = [resources.error, reservationRows.error].find((error) => error && ['42P01','PGRST205'].includes(error.code))
   if (missing) { state.reservationSchemaReady = false; state.bookableResources = []; state.reservations = []; return }
   if (resources.error) throw resources.error
-  if (reservations.error) throw reservations.error
+  if (reservationRows.error) throw reservationRows.error
+  if (packages.error && !['42P01', 'PGRST205'].includes(packages.error.code)) throw packages.error
+  if (clients.error && !['PGRST202', '42883'].includes(clients.error.code)) throw clients.error
   state.reservationSchemaReady = true
   state.bookableResources = resources.data || []
-  state.reservations = reservations.data || []
+  state.reservations = reservationRows.data || []
+  state.creditPackageSchemaReady = !packages.error && !reservationMissingColumns
+  state.spaceCreditPackages = state.creditPackageSchemaReady ? packages.data || [] : []
+  state.spaceCreditClients = clients.data || []
 }
 
 async function loadPilotDashboard() {
@@ -664,7 +687,7 @@ function renderWorkspace() {
       <section class="contacts-panel" id="contacts"><div class="panel-heading"><div><h2>Agenda de contatos</h2><p>Contatos e empresas deste espaço de trabalho</p></div><button class="button primary" id="new-contact" ${canCreate ? '' : 'disabled'}>＋ Novo contato</button></div><div class="contacts-toolbar"><input id="contact-search" type="search" placeholder="Buscar por nome, empresa ou e-mail" aria-label="Buscar contatos"><span>${state.contacts.length} contatos</span></div><div class="contacts-list" id="contacts-list">${contactsContent(state.contacts, canCreate)}</div></section>
       <section class="team-panel" id="team"><div class="panel-heading"><div><h2>Equipe e convites</h2><p>${state.members.length} integrante(s) ativo(s) neste espaço de trabalho</p></div><button class="button outline" id="new-team-invite" ${['owner','admin'].includes(state.role) ? '' : 'disabled'}>Convidar integrante</button></div><div class="team-summary">${teamMembersContent(state.members)}</div><form id="team-invite-form" class="team-invite-form" ${state.showInviteForm ? '' : 'hidden'}><div id="team-invite-notice" class="notice" hidden></div><div class="form-row"><label>E-mail do convidado<input name="email" type="email" required maxlength="254" placeholder="pessoa@empresa.com"></label><label>Acesso<select name="role"><option value="member">Integrante</option><option value="admin">Administrador</option><option value="viewer">Somente leitura</option></select></label></div><p class="tiny muted">O código de convite será mostrado aqui. Compartilhe-o com a pessoa por seu canal habitual; a plataforma não envia e-mail automaticamente. O convidado precisa confirmar o e-mail da conta antes de aceitar.</p><button class="button primary" type="submit">Criar convite</button></form>${state.invitationCode ? `<div class="invite-code-card"><div><b>Convite criado</b><span>Compartilhe este código com o e-mail indicado. A pessoa deve entrar na conta com esse mesmo e-mail.</span><code>${esc(state.invitationCode)}</code></div><button class="button outline" id="copy-invitation">Copiar código</button></div>` : ''}<div class="team-accept"><div><b>Recebeu um convite?</b><span>Insira o código para entrar neste espaço. O convite só funciona para o e-mail ao qual foi enviado.</span></div><form id="workspace-accept-invite" class="inline-invite-form"><input name="invite_id" required placeholder="Código do convite"><button class="button outline" type="submit">Aceitar convite</button></form></div></section>
       <section class="partners-panel" id="partners"><div class="panel-heading"><div><h2>Rede de parceiros</h2><p>Encontre serviços dentro do ecossistema e apresente sua própria organização</p></div><button class="button primary" id="manage-partner-profile" ${['owner','admin'].includes(state.role) ? '' : 'disabled'}>${state.ownPartnerProfile ? 'Editar meu perfil' : 'Criar meu perfil'}</button></div><div class="own-profile-note">${state.ownPartnerProfile ? `<b>${esc(state.ownPartnerProfile.public_name || org?.display_name)}</b><span>${state.ownPartnerProfile.status === 'published' ? 'Perfil publicado no catálogo' : 'Perfil em rascunho, ainda não aparece para parceiros'}</span>` : '<span>Publique um perfil para que outras organizações encontrem seus serviços.</span>'}</div><div class="panel-heading service-catalog-heading"><div><h2>Meus serviços</h2><p>Ofertas e valores iniciais desta organização. Ao publicar o perfil, serviços ativos aparecem para os parceiros.</p></div><button class="button outline" id="new-service" ${['owner','admin'].includes(state.role) ? '' : 'disabled'}>Adicionar serviço</button></div><div class="service-catalog-list">${serviceCatalogContent(state.services)}</div><div class="panel-heading public-catalog-heading"><div><h2>Serviços dos parceiros</h2><p>Ofertas ativas de organizações com perfil publicado</p></div><span>${state.publicServices.length} serviços</span></div><div class="public-service-grid">${state.publicServices.length ? state.publicServices.map(publicServiceCard).join('') : '<div class="tasks-empty">Ainda não há serviços públicos cadastrados por parceiros.</div>'}</div><div class="partner-grid">${state.partners.length ? state.partners.map((partner) => partnerCard(partner, canCreate)).join('') : '<div class="tasks-empty">Ainda não há perfis publicados de outras organizações. Convide parceiros para apresentarem seus serviços aqui.</div>'}</div><div class="panel-heading request-heading"><div><h2>Pedidos de serviço</h2><p>Pedidos enviados e recebidos por esta organização</p></div></div><div class="request-list">${partnerRequestsContent(state.partnerRequests)}</div></section>
-      <section class="reservations-panel" id="reservations"><div class="panel-heading"><div><h2>Espaços e reservas</h2><p>Salas de reunião, mesas privativas e estúdio de podcast</p></div><button class="button primary" id="new-resource" ${['owner','admin'].includes(state.role) ? '' : 'disabled'}>Cadastrar espaço</button></div>${state.reservationSchemaReady ? `<div class="reservation-columns"><div><h3>Espaços disponíveis</h3><div class="resource-grid">${state.bookableResources.filter((resource) => resource.active).length ? state.bookableResources.filter((resource) => resource.active).map(resourceCard).join('') : '<div class="tasks-empty">Nenhum espaço cadastrado ainda. Cadastre as salas, mesas ou o estúdio disponíveis.</div>'}</div></div><div><h3>Reservas e solicitações</h3><div class="reservation-list">${state.reservations.length ? state.reservations.map(reservationCard).join('') : '<div class="tasks-empty">Nenhuma reserva neste espaço de trabalho.</div>'}</div></div></div>` : '<div class="reservation-setup"><b>Preparando agenda de reservas</b><p>A estrutura segura de reservas está no repositório. Aplique a nova migração SQL no projeto Supabase para ativar este módulo.</p></div>'}</section>
+      <section class="reservations-panel" id="reservations"><div class="panel-heading"><div><h2>Espaços e reservas</h2><p>Salas de reunião, mesas privativas e estúdio de podcast</p></div><button class="button primary" id="new-resource" ${['owner','admin'].includes(state.role) ? '' : 'disabled'}>Cadastrar espaço</button></div>${state.reservationSchemaReady ? `<div class="reservation-columns"><div><h3>Espaços disponíveis</h3><div class="resource-grid">${state.bookableResources.filter((resource) => resource.active).length ? state.bookableResources.filter((resource) => resource.active).map(resourceCard).join('') : '<div class="tasks-empty">Nenhum espaço cadastrado ainda. Cadastre as salas, mesas ou o estúdio disponíveis.</div>'}</div></div><div><h3>Reservas e solicitações</h3><div class="reservation-list">${state.reservations.length ? state.reservations.map(reservationCard).join('') : '<div class="tasks-empty">Nenhuma reserva neste espaço de trabalho.</div>'}</div></div></div><section class="credit-packages-section"><div class="panel-heading"><div><h2>Pacotes e Banco de Horas</h2><p>Créditos concedidos a empresas clientes e parceiras</p></div><button type="button" class="button outline" id="new-credit-package" ${state.creditPackageSchemaReady && ['owner','admin'].includes(state.role) ? '' : 'disabled'}>＋ Conceder pacote</button></div>${state.creditPackageSchemaReady ? spaceCreditPackagesContent() : '<div class="reservation-setup"><b>Pacotes aguardando ativação</b><p>Aplique a migration <code>20261220190000_space_credits_vouchers.sql</code> no Supabase para habilitar pacotes, abatimentos e vouchers de check-in.</p></div>'}</section>` : '<div class="reservation-setup"><b>Preparando agenda de reservas</b><p>A estrutura segura de reservas está no repositório. Aplique a nova migração SQL no projeto Supabase para ativar este módulo.</p></div>'}</section>
       ${leadsPanelContent(canCreate)}
       ${dataManagementPanel()}
       <p class="privacy-note">Os dados são isolados por organização. Um pedido só é enviado após você autorizar o compartilhamento do texto com o parceiro escolhido.</p></div></main></div>
@@ -677,7 +700,9 @@ function renderWorkspace() {
     <dialog id="partner-profile-dialog"><form id="partner-profile-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">REDE · PERFIL PÚBLICO</p><h2>Apresente seus serviços</h2><p class="muted">As informações publicadas ficam visíveis para organizações parceiras.</p></div><button type="button" class="icon-button" id="close-partner-profile" aria-label="Fechar">×</button></div><div id="partner-profile-notice" class="notice" hidden></div><label>Nome público<input name="public_name" required maxlength="160" placeholder="Ex.: Faze Consultoria"></label><label>Resumo dos serviços<textarea name="summary" rows="4" maxlength="1000" placeholder="Conte como sua organização pode ajudar outras empresas"></textarea></label><label>Especialidades, separadas por vírgula<input name="categories" maxlength="500" placeholder="Contabilidade, abertura de empresas"></label><label>Cidades atendidas, separadas por vírgula<input name="service_regions" maxlength="500" placeholder="Garanhuns, Recife"></label><label>Contato público (opcional)<input name="public_contact" maxlength="200" placeholder="E-mail, telefone ou site que pode ser compartilhado"></label><label>Visibilidade<select name="status"><option value="draft">Manter como rascunho</option><option value="published">Publicar no catálogo</option><option value="paused">Pausar publicação</option></select></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-partner-profile">Cancelar</button><button class="button primary" type="submit">Salvar perfil</button></div></form></dialog>
     <dialog id="partner-request-dialog"><form id="partner-request-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">REDE · NOVO PEDIDO</p><h2 id="partner-request-title">Solicitar serviço</h2></div><button type="button" class="icon-button" id="close-partner-request" aria-label="Fechar">×</button></div><div id="partner-request-notice" class="notice" hidden></div><input name="lead_id" type="hidden"><label>Parceiro<select name="partner_organization_id" required><option value="">Selecione um parceiro</option></select></label><label>O que sua organização precisa?<textarea name="need_summary" rows="5" required minlength="5" maxlength="1000" placeholder="Descreva o serviço ou a necessidade. Não inclua dados pessoais ou sigilosos."></textarea></label><label class="consent-field"><input name="approved_share" type="checkbox" required>Autorizo compartilhar este texto com o parceiro selecionado para tratar do pedido.</label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-partner-request">Cancelar</button><button class="button primary" type="submit">Enviar pedido</button></div></form></dialog>
     <dialog id="resource-dialog"><form id="resource-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">ESPAÇO FÍSICO · CADASTRO</p><h2>Disponibilizar espaço</h2></div><button type="button" class="icon-button" id="close-resource" aria-label="Fechar">×</button></div><div id="resource-notice" class="notice" hidden></div><label>Nome do espaço<input name="name" required minlength="2" maxlength="160" placeholder="Ex.: Sala Ipê"></label><div class="form-row"><label>Tipo<select name="space_type"><option value="meeting_room">Sala de reunião</option><option value="private_desk">Mesa privativa</option><option value="podcast_studio">Estúdio de podcast</option></select></label><label>Capacidade (pessoas)<input name="capacity" type="number" min="1" max="100" value="4" required></label></div><label>Descrição<textarea name="description" rows="3" maxlength="1000" placeholder="Equipamentos, estrutura e orientações"></textarea></label><div class="form-row"><label>Valor por hora (R$)<input name="hourly_rate" type="number" min="0" step="0.01" value="0" required></label><label>Disponível das<input name="opening_time" type="time" value="08:00" required></label></div><label>Até<input name="closing_time" type="time" value="18:00" required></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-resource">Cancelar</button><button class="button primary" type="submit">Salvar espaço</button></div></form></dialog>
-    <dialog id="reservation-dialog"><form id="reservation-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">AGENDA · SOLICITAÇÃO</p><h2 id="reservation-title">Reservar espaço</h2></div><button type="button" class="icon-button" id="close-reservation" aria-label="Fechar">×</button></div><div id="reservation-notice" class="notice" hidden></div><input name="resource_id" type="hidden"><label>Data e hora inicial<input name="starts_at" type="datetime-local" required></label><label>Data e hora final<input name="ends_at" type="datetime-local" required></label><label>Finalidade<textarea name="purpose" rows="3" required minlength="3" maxlength="500" placeholder="Ex.: reunião com cliente ou gravação de episódio"></textarea></label><p class="tiny muted">A reserva fica pendente até a confirmação da equipe do espaço. O sistema impede sobreposição de horários.</p><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-reservation">Cancelar</button><button class="button primary" type="submit">Solicitar reserva</button></div></form></dialog>
+    <dialog id="reservation-dialog"><form id="reservation-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">AGENDA · SOLICITAÇÃO</p><h2 id="reservation-title">Reservar espaço</h2></div><button type="button" class="icon-button" id="close-reservation" aria-label="Fechar">×</button></div><div id="reservation-notice" class="notice" hidden></div><input name="resource_id" type="hidden"><label>Data e hora inicial<input name="starts_at" type="datetime-local" required></label><label>Data e hora final<input name="ends_at" type="datetime-local" required></label><label>Forma de cobrança<select name="billing_method"><option value="one_off">Avulsa (cobrança separada)</option><option value="credits">Abatida do Banco de Horas</option></select></label><label id="reservation-package-field" hidden>Pacote de horas<select name="credit_package_id" disabled><option value="">Selecione um pacote</option></select></label><div id="reservation-billing-preview" class="billing-preview" aria-live="polite"></div><label>Finalidade<textarea name="purpose" rows="3" required minlength="3" maxlength="500" placeholder="Ex.: reunião com cliente ou gravação de episódio"></textarea></label><p class="tiny muted">A reserva fica pendente até a confirmação da equipe do espaço. As horas do pacote só são descontadas quando a equipe confirma a reserva.</p><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-reservation">Cancelar</button><button class="button primary" type="submit">Solicitar reserva</button></div></form></dialog>
+    <dialog id="credit-package-dialog"><form id="credit-package-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">ESPAÇO FÍSICO · BANCO DE HORAS</p><h2 id="credit-package-title">Conceder pacote</h2></div><button type="button" class="icon-button" id="close-credit-package" aria-label="Fechar">×</button></div><div id="credit-package-notice" class="notice" hidden></div><label>Empresa cliente ou parceira<select name="client_organization_id" required><option value="">Selecione uma empresa</option></select></label><label>Nome do pacote<input name="package_name" required minlength="2" maxlength="160" placeholder="Ex.: Coworking Flex 20h"></label><div class="form-row"><label>Periodicidade<select name="package_period"><option value="monthly">Mensal</option><option value="one_off">Avulso</option></select></label><label>Espaços permitidos<select name="resource_type"><option value="all">Todos os espaços</option><option value="meeting_room">Sala de reunião</option><option value="private_desk">Mesa privativa</option><option value="podcast_studio">Estúdio de podcast</option></select></label></div><div class="form-row"><label>Total de horas<input name="total_hours" type="number" min="0.01" max="100000" step="0.01" required placeholder="20"></label><label>Válido até<input name="valid_until" type="date" required></label></div><p class="tiny muted">Renovações criam um novo pacote e preservam o histórico e o saldo anterior. A cobrança continua sendo administrada pela equipe, sem serviços pagos externos.</p><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-credit-package">Cancelar</button><button class="button primary" type="submit">Conceder horas</button></div></form></dialog>
+    <dialog id="voucher-dialog" class="voucher-dialog"><section class="voucher-card"><div class="dialog-heading"><div><p class="eyebrow">O ESCRITÓRIO · VOUCHER DE RESERVA</p><h2>Check-in do espaço</h2></div><button type="button" class="icon-button" id="close-voucher" aria-label="Fechar">×</button></div><div id="voucher-details" class="voucher-details"></div><canvas id="voucher-qr" width="220" height="220" aria-label="QR Code para validar o check-in"></canvas><p class="tiny muted">A equipe autorizada pode escanear este QR Code para validar o check-in. O código é válido apenas para esta reserva.</p></section></dialog>
     <dialog id="service-dialog"><form id="service-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CATÁLOGO DA ORGANIZAÇÃO</p><h2 id="service-dialog-title">Adicionar serviço</h2></div><button type="button" class="icon-button" id="close-service" aria-label="Fechar">×</button></div><div id="service-notice" class="notice" hidden></div><label>Nome do serviço<input name="name" required maxlength="160" placeholder="Ex.: Consultoria para abertura de empresa"></label><label>Descrição<textarea name="description" rows="4" maxlength="1000" placeholder="Explique o que está incluído e para quem é indicado"></textarea></label><label>Preço inicial (opcional)<input name="price_from" type="number" min="0" step="0.01" placeholder="0,00"></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-service">Cancelar</button><button class="button primary" type="submit">Salvar serviço</button></div></form></dialog>`
   const serviceRegionsInput = app.querySelector('#partner-profile-form [name="service_regions"]')
   serviceRegionsInput.placeholder = 'Garanhuns/PE, Recife/PE'
@@ -748,6 +773,15 @@ function renderWorkspace() {
   document.querySelector('#close-reservation').addEventListener('click', closeReservationDialog)
   document.querySelector('#cancel-reservation').addEventListener('click', closeReservationDialog)
   document.querySelector('#reservation-form').addEventListener('submit', saveReservation)
+  document.querySelector('#reservation-form').addEventListener('input', updateReservationBillingPreview)
+  document.querySelector('#reservation-form').addEventListener('change', updateReservationBillingPreview)
+  document.querySelector('#new-credit-package')?.addEventListener('click', () => openCreditPackageDialog())
+  document.querySelector('#close-credit-package').addEventListener('click', closeCreditPackageDialog)
+  document.querySelector('#cancel-credit-package').addEventListener('click', closeCreditPackageDialog)
+  document.querySelector('#credit-package-form').addEventListener('submit', saveCreditPackage)
+  document.querySelectorAll('.renew-credit-package').forEach((button) => button.addEventListener('click', () => openCreditPackageDialog(button.dataset.clientId, button.dataset.packageName, button.dataset.packageId)))
+  document.querySelector('#close-voucher').addEventListener('click', closeVoucherDialog)
+  document.querySelectorAll('.reservation-voucher').forEach((button) => button.addEventListener('click', () => openVoucherDialog(button.dataset.id)))
   document.querySelector('#new-service').addEventListener('click', () => openServiceDialog())
   document.querySelector('#close-service').addEventListener('click', closeServiceDialog)
   document.querySelector('#cancel-service').addEventListener('click', closeServiceDialog)
@@ -1216,6 +1250,34 @@ function resourceCard(resource) {
   const types = { meeting_room: 'Sala de reunião', private_desk: 'Mesa privativa', podcast_studio: 'Estúdio de podcast' }
   return `<article class="resource-card"><div class="resource-type">${types[resource.space_type] || 'Espaço'} · ${Number(resource.capacity)} pessoa(s)</div><h4>${esc(resource.name)}</h4><p>${esc(resource.description || 'Espaço para uso profissional.')}</p><small>${esc(resource.organization_label)} · ${esc(String(resource.opening_time).slice(0,5))}–${esc(String(resource.closing_time).slice(0,5))}</small><b>${Number(resource.hourly_rate) ? `${money(resource.hourly_rate)} / hora` : 'Consultar condições do plano'}</b><button class="button outline book-resource" data-id="${resource.id}" ${resource.organization_id === state.orgId || !['owner','admin','member'].includes(state.role) ? 'disabled' : ''}>Solicitar reserva</button></article>`
 }
+function spaceCreditPackagesContent() {
+  if (!state.spaceCreditPackages.length) return '<div class="tasks-empty">Nenhum pacote concedido ou disponível para esta organização.</div>'
+  const partnerNames = new Map(state.partners.map((partner) => [
+    partner.organization_id,
+    partner.public_name || partner.organizations?.display_name || 'Empresa parceira',
+  ]))
+  const grouped = new Map()
+  state.spaceCreditPackages.forEach((creditPackage) => {
+    if (!grouped.has(creditPackage.client_organization_id)) grouped.set(creditPackage.client_organization_id, [])
+    grouped.get(creditPackage.client_organization_id).push(creditPackage)
+  })
+  return `<div class="credit-package-groups">${[...grouped.entries()].map(([clientId, packages]) => {
+    const clientName = partnerNames.get(clientId) || packages[0].client_organization_label || 'Empresa cliente'
+    return `<section class="credit-package-group"><div class="credit-package-company"><h3>${esc(clientName)}</h3><span>${packages.length} pacote(s)</span></div>${packages.map((creditPackage) => {
+      const total = Number(creditPackage.total_hours) || 0
+      const used = Number(creditPackage.used_hours) || 0
+      const remaining = Math.max(0, total - used)
+      const progress = total ? Math.min(100, Math.round(used / total * 100)) : 0
+      const today = new Date()
+      const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+      const status = creditPackage.valid_until < todayKey ? 'expired' : creditPackage.status
+      const statusLabel = { active: 'Ativo', exhausted: 'Esgotado', expired: 'Expirado' }[status] || status
+      const resourceLabel = { all: 'Todos os espaços', meeting_room: 'Sala de reunião', private_desk: 'Mesa privativa', podcast_studio: 'Estúdio de podcast' }[creditPackage.resource_type]
+      const expiryDate = new Intl.DateTimeFormat('pt-BR').format(new Date(`${creditPackage.valid_until}T12:00:00`))
+      return `<article class="credit-package-card"><div class="credit-package-heading"><div><b>${esc(creditPackage.package_name)}</b><span>${creditPackage.package_period === 'monthly' ? 'Mensal' : 'Avulso'} · ${esc(resourceLabel || 'Espaços')}</span></div><span class="result-badge ${status === 'active' ? 'won' : ''}">${statusLabel}</span></div><div class="credit-package-balance"><strong>${remaining.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}h</strong><span>disponíveis de ${total.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}h</span></div><progress value="${progress}" max="100" aria-label="Consumo do pacote: ${progress}%"></progress><div class="credit-package-footer"><span>${used.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}h consumidas</span><span>Válido até ${expiryDate}</span></div>${['owner', 'admin'].includes(state.role) ? `<button type="button" class="button quiet renew-credit-package" data-client-id="${creditPackage.client_organization_id}" data-package-id="${creditPackage.id}" data-package-name="${esc(creditPackage.package_name)}">Conceder / renovar</button>` : ''}</article>`
+    }).join('')}</section>`
+  }).join('')}</div>`
+}
 function reservationCard(reservation) {
   const resource = reservation.bookable_resources || {}
   const host = resource.organization_id === state.orgId
@@ -1225,7 +1287,10 @@ function reservationCard(reservation) {
   const controls = canManage && ['requested','confirmed'].includes(reservation.status)
     ? `<select class="reservation-status" data-id="${reservation.id}" aria-label="Atualizar status"><option value="${reservation.status}">${states[reservation.status]}</option><option value="confirmed">Confirmar</option><option value="declined">Recusar</option><option value="completed">Concluir</option></select>`
     : canCancel ? `<button class="button quiet reservation-cancel" data-id="${reservation.id}">Cancelar pedido</button>` : `<span class="result-badge ${reservation.status === 'confirmed' ? 'won' : ''}">${states[reservation.status] || reservation.status}</span>`
-  return `<article class="reservation-row"><div class="reservation-copy"><b>${esc(resource.name || 'Espaço')} · ${host ? 'pedido recebido' : esc(resource.organization_label || 'pedido enviado')}</b><span>${date(reservation.starts_at)} ${new Intl.DateTimeFormat('pt-BR',{hour:'2-digit',minute:'2-digit'}).format(new Date(reservation.starts_at))}–${new Intl.DateTimeFormat('pt-BR',{hour:'2-digit',minute:'2-digit'}).format(new Date(reservation.ends_at))}</span><p>${esc(reservation.purpose)}</p></div>${controls}</article>`
+  const checkInStatus = reservation.checked_in_at ? `Check-in realizado ${new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(reservation.checked_in_at))}` : 'Check-in pendente'
+  const bookingCode = reservation.id.slice(0, 8).toUpperCase()
+  const creditNote = reservation.credit_package_id ? ` · Banco de horas: ${Number(reservation.billed_hours || 0).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}h` : ''
+  return `<article class="reservation-row"><div class="reservation-copy"><b>${esc(resource.name || 'Espaço')} · ${host ? 'pedido recebido' : esc(resource.organization_label || 'pedido enviado')}</b><span>${date(reservation.starts_at)} ${new Intl.DateTimeFormat('pt-BR',{hour:'2-digit',minute:'2-digit'}).format(new Date(reservation.starts_at))}–${new Intl.DateTimeFormat('pt-BR',{hour:'2-digit',minute:'2-digit'}).format(new Date(reservation.ends_at))} · Código ${bookingCode}${creditNote}</span><p>${esc(reservation.purpose)}</p>${reservation.status === 'confirmed' ? `<small class="reservation-checkin-status">${esc(checkInStatus)}</small>` : ''}</div>${controls}${reservation.status === 'confirmed' ? `<button type="button" class="button outline reservation-voucher" data-id="${reservation.id}">Gerar Voucher / Check-in QR Code</button>` : ''}</article>`
 }
 function partnerRequestsContent(requests) {
   if (!requests.length) return '<div class="tasks-empty">Nenhum pedido enviado ou recebido até agora.</div>'
@@ -1337,10 +1402,67 @@ function openReservationDialog(resourceId) {
   const resource = state.bookableResources.find((item) => item.id === resourceId)
   if (!resource) return
   const form = document.querySelector('#reservation-form'); form.reset(); form.elements.resource_id.value = resourceId
+  const creditOption = [...form.elements.billing_method.options].find((option) => option.value === 'credits')
+  if (creditOption) creditOption.disabled = !state.creditPackageSchemaReady
   document.querySelector('#reservation-title').textContent = `Reservar ${resource.name}`
-  document.querySelector('#reservation-notice').hidden = true; document.querySelector('#reservation-dialog').showModal()
+  document.querySelector('#reservation-notice').hidden = true
+  updateReservationBillingPreview()
+  document.querySelector('#reservation-dialog').showModal()
 }
 function closeReservationDialog() { document.querySelector('#reservation-dialog')?.close() }
+function updateReservationBillingPreview() {
+  const form = document.querySelector('#reservation-form')
+  if (!form) return
+  const resource = state.bookableResources.find((item) => item.id === form.elements.resource_id.value)
+  const usesCredits = form.elements.billing_method.value === 'credits'
+  const packageField = document.querySelector('#reservation-package-field')
+  const packageSelect = form.elements.credit_package_id
+  const preview = document.querySelector('#reservation-billing-preview')
+  packageField.hidden = !usesCredits
+  packageSelect.disabled = !usesCredits
+
+  const startsAt = new Date(form.elements.starts_at.value)
+  const endsAt = new Date(form.elements.ends_at.value)
+  const hours = !Number.isNaN(startsAt.valueOf()) && !Number.isNaN(endsAt.valueOf()) && endsAt > startsAt
+    ? Math.round((endsAt - startsAt) / 3600000 * 100) / 100
+    : 0
+  if (!usesCredits) {
+    packageSelect.innerHTML = '<option value="">Não será usado pacote</option>'
+    preview.innerHTML = hours ? `<span>Reserva avulsa · ${hours.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}h · cobrança separada</span>` : '<span>Informe início e fim para calcular a duração da reserva.</span>'
+    return
+  }
+
+  const today = new Date()
+  const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+  const eligible = state.spaceCreditPackages.filter((creditPackage) => (
+    resource
+    && creditPackage.organization_id === resource.organization_id
+    && creditPackage.client_organization_id === state.orgId
+    && creditPackage.status === 'active'
+    && creditPackage.valid_until >= todayKey
+    && (creditPackage.resource_type === 'all' || creditPackage.resource_type === resource.space_type)
+  ))
+  const previousSelection = packageSelect.value
+  packageSelect.innerHTML = `<option value="">Selecione um pacote</option>${eligible.map((creditPackage) => {
+    const remaining = Math.max(0, Number(creditPackage.total_hours) - Number(creditPackage.used_hours))
+    const enough = hours > 0 && remaining >= hours
+    return `<option value="${creditPackage.id}" ${enough ? '' : 'disabled'}>${esc(creditPackage.package_name)} · ${remaining.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}h disponíveis${enough ? '' : ' · saldo insuficiente'}</option>`
+  }).join('')}`
+  if (eligible.some((creditPackage) => creditPackage.id === previousSelection)) packageSelect.value = previousSelection
+
+  const selected = eligible.find((creditPackage) => creditPackage.id === packageSelect.value)
+  if (!hours) {
+    preview.innerHTML = '<span>Informe início e fim para calcular quantas horas serão abatidas.</span>'
+  } else if (!eligible.length) {
+    preview.innerHTML = `<span class="billing-insufficient">${hours.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}h serão descontadas. Não há pacote ativo compatível para este espaço.</span>`
+  } else if (!selected) {
+    preview.innerHTML = `<span>${hours.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}h serão descontadas quando a reserva for confirmada. Selecione um pacote com saldo suficiente.</span>`
+  } else {
+    const remaining = Number(selected.total_hours) - Number(selected.used_hours)
+    const enough = remaining >= hours
+    preview.innerHTML = `<span class="${enough ? 'billing-sufficient' : 'billing-insufficient'}">${hours.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}h serão descontadas · saldo ${remaining.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}h ${enough ? 'suficiente' : 'insuficiente'}.</span>`
+  }
+}
 async function saveReservation(event) {
   event.preventDefault()
   const form = new FormData(event.currentTarget)
@@ -1351,6 +1473,22 @@ async function saveReservation(event) {
   const startClock = `${String(startsAt.getHours()).padStart(2,'0')}:${String(startsAt.getMinutes()).padStart(2,'0')}`
   const endClock = `${String(endsAt.getHours()).padStart(2,'0')}:${String(endsAt.getMinutes()).padStart(2,'0')}`
   if (startsAt.toDateString() !== endsAt.toDateString() || startClock < String(resource.opening_time).slice(0,5) || endClock > String(resource.closing_time).slice(0,5)) return setReservationMessage(`Escolha um horário dentro do funcionamento: ${String(resource.opening_time).slice(0,5)} às ${String(resource.closing_time).slice(0,5)} no mesmo dia.`)
+  const billingHours = Math.round((endsAt - startsAt) / 3600000 * 100) / 100
+  const billingMethod = String(form.get('billing_method') || 'one_off')
+  const creditPackageId = billingMethod === 'credits' ? String(form.get('credit_package_id') || '') : ''
+  if (billingMethod === 'credits') {
+    if (!state.creditPackageSchemaReady) return setReservationMessage('Aplique a migration de Pacotes e Banco de Horas antes de usar créditos.')
+    const creditPackage = state.spaceCreditPackages.find((item) => item.id === creditPackageId)
+    const remaining = creditPackage ? Number(creditPackage.total_hours) - Number(creditPackage.used_hours) : 0
+    if (!creditPackage || creditPackage.organization_id !== resource.organization_id
+      || creditPackage.client_organization_id !== state.orgId
+      || (creditPackage.resource_type !== 'all' && creditPackage.resource_type !== resource.space_type)
+      || creditPackage.status !== 'active'
+      || creditPackage.valid_until < new Date().toISOString().slice(0, 10)
+      || remaining < billingHours) {
+      return setReservationMessage('O pacote selecionado não está ativo, não permite este espaço ou não tem saldo suficiente.')
+    }
+  }
   const { data: hasConflict, error: conflictError } = await supabase.rpc('check_space_reservation_conflict', {
     p_requesting_organization_id: state.orgId,
     p_resource_id: resource.id,
@@ -1359,7 +1497,7 @@ async function saveReservation(event) {
   })
   if (conflictError) return setReservationMessage(dbError(conflictError))
   if (hasConflict) return setReservationMessage('Esse horário já está ocupado. Escolha outro horário para continuar.')
-  const { error } = await supabase.from('space_reservations').insert({ resource_id: resource.id, requesting_organization_id: state.orgId, starts_at: startsAt.toISOString(), ends_at: endsAt.toISOString(), purpose: String(form.get('purpose') || '').trim() })
+  const { error } = await supabase.from('space_reservations').insert({ resource_id: resource.id, requesting_organization_id: state.orgId, starts_at: startsAt.toISOString(), ends_at: endsAt.toISOString(), purpose: String(form.get('purpose') || '').trim(), credit_package_id: creditPackageId || null })
   if (error) return setReservationMessage(error.code === '23P01' ? 'Esse horário acabou de ser reservado. Escolha outro horário.' : dbError(error))
   closeReservationDialog(); await refreshWorkspace()
 }
@@ -1373,6 +1511,98 @@ async function cancelReservation(id) {
   const { error } = await supabase.from('space_reservations').update({ status: 'cancelled' }).eq('id', id)
   if (error) return message(dbError(error))
   await refreshWorkspace()
+}
+function creditPackageCustomerOptions() {
+  const customers = new Map()
+  state.spaceCreditClients.forEach((client) => customers.set(client.client_organization_id, client.client_organization_label))
+  state.partners.forEach((partner) => customers.set(partner.organization_id, partner.public_name || partner.organizations?.display_name || 'Empresa parceira'))
+  state.spaceCreditPackages.forEach((creditPackage) => {
+    if (!customers.has(creditPackage.client_organization_id)) customers.set(creditPackage.client_organization_id, creditPackage.client_organization_label || 'Empresa cliente')
+  })
+  return [...customers.entries()].sort((left, right) => left[1].localeCompare(right[1], 'pt-BR'))
+}
+function openCreditPackageDialog(clientId = '', packageName = '', packageId = '') {
+  const form = document.querySelector('#credit-package-form')
+  form.reset()
+  const customers = creditPackageCustomerOptions()
+  const previousPackage = state.spaceCreditPackages.find((item) => item.id === packageId)
+  form.elements.client_organization_id.innerHTML = `<option value="">Selecione uma empresa</option>${customers.map(([id, name]) => `<option value="${id}">${esc(name)}</option>`).join('')}`
+  form.elements.client_organization_id.value = clientId
+  form.elements.package_name.value = packageName
+  if (previousPackage) {
+    form.elements.package_period.value = previousPackage.package_period
+    form.elements.resource_type.value = previousPackage.resource_type
+    form.elements.total_hours.value = Number(previousPackage.total_hours)
+  }
+  const validUntil = new Date()
+  validUntil.setDate(validUntil.getDate() + 30)
+  form.elements.valid_until.value = `${validUntil.getFullYear()}-${String(validUntil.getMonth() + 1).padStart(2, '0')}-${String(validUntil.getDate()).padStart(2, '0')}`
+  document.querySelector('#credit-package-title').textContent = packageName ? 'Conceder / renovar pacote' : 'Conceder pacote'
+  document.querySelector('#credit-package-notice').hidden = true
+  if (!customers.length) setCreditPackageMessage('Publique o perfil da empresa parceira ou aguarde uma reserva para que ela apareça nesta lista.')
+  document.querySelector('#credit-package-dialog').showModal()
+}
+function closeCreditPackageDialog() { document.querySelector('#credit-package-dialog')?.close() }
+async function saveCreditPackage(event) {
+  event.preventDefault()
+  if (!['owner', 'admin'].includes(state.role)) return setCreditPackageMessage('Somente proprietários e administradores podem conceder pacotes.')
+  const form = new FormData(event.currentTarget)
+  const totalHours = Number(form.get('total_hours'))
+  if (!Number.isFinite(totalHours) || totalHours <= 0 || totalHours > 100000) return setCreditPackageMessage('Informe um total de horas maior que zero e até 100.000.')
+  const { error } = await supabase.rpc('grant_space_credit_package', {
+    p_organization_id: state.orgId,
+    p_client_organization_id: String(form.get('client_organization_id') || ''),
+    p_package_name: String(form.get('package_name') || '').trim(),
+    p_package_period: String(form.get('package_period') || 'one_off'),
+    p_resource_type: String(form.get('resource_type') || 'all'),
+    p_total_hours: totalHours,
+    p_valid_until: String(form.get('valid_until') || ''),
+  })
+  if (error) return setCreditPackageMessage(dbError(error))
+  closeCreditPackageDialog()
+  await refreshWorkspace()
+  message('Pacote de horas concedido. A renovação gera um novo pacote e mantém o histórico.', 'success')
+}
+function setCreditPackageMessage(text) {
+  const box = document.querySelector('#credit-package-notice')
+  box.textContent = text
+  box.dataset.type = 'error'
+  box.hidden = false
+}
+async function openVoucherDialog(reservationId) {
+  const reservation = state.reservations.find((item) => item.id === reservationId)
+  if (!reservation?.check_in_code) return message('O voucher ainda não está disponível. Aplique a migration de Pacotes e Check-in no Supabase.')
+  const resource = reservation.bookable_resources || {}
+  const start = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(reservation.starts_at))
+  const end = new Intl.DateTimeFormat('pt-BR', { timeStyle: 'short' }).format(new Date(reservation.ends_at))
+  const bookingCode = reservation.id.slice(0, 8).toUpperCase()
+  document.querySelector('#voucher-details').innerHTML = `<div><span>Código da reserva</span><b>${bookingCode}</b></div><div><span>Espaço</span><b>${esc(resource.name || 'Espaço')}</b></div><div><span>Horário</span><b>${start}–${end}</b></div><div><span>Status do check-in</span><b>${reservation.checked_in_at ? 'Realizado' : 'Aguardando validação'}</b></div><div class="voucher-token"><span>Código de validação</span><code>${esc(reservation.check_in_code)}</code></div>`
+  const checkInUrl = new URL(location.href)
+  checkInUrl.searchParams.delete('checkin')
+  checkInUrl.searchParams.set('checkin', reservation.check_in_code)
+  checkInUrl.hash = '#reservations'
+  document.querySelector('#voucher-dialog').showModal()
+  try {
+    await QRCode.toCanvas(document.querySelector('#voucher-qr'), checkInUrl.toString(), {
+      width: 220,
+      margin: 1,
+      color: { dark: '#173f32', light: '#ffffff' },
+    })
+  } catch (error) {
+    document.querySelector('#voucher-details').insertAdjacentHTML('beforeend', `<p class="notice" data-type="error">Não foi possível gerar o QR Code: ${esc(error.message || 'erro desconhecido')}</p>`)
+  }
+}
+function closeVoucherDialog() { document.querySelector('#voucher-dialog')?.close() }
+async function processCheckInFromUrl() {
+  const code = new URLSearchParams(location.search).get('checkin')
+  if (!code) return
+  const { data, error } = await supabase.rpc('check_in_space_reservation', { p_check_in_code: code })
+  if (error) return message(dbError(error))
+  const url = new URL(location.href)
+  url.searchParams.delete('checkin')
+  history.replaceState(null, '', `${url.pathname}${url.search}#reservations`)
+  await refreshWorkspace()
+  message(data?.already_checked_in ? 'Este voucher já havia sido validado. O check-in permanece registrado no ERP.' : 'Check-in validado. A reserva foi atualizada no ERP.', 'success')
 }
 
 function opportunityCard(item) {
@@ -2288,7 +2518,7 @@ async function loadWorkspace() {
   try {
     await loadOrganizations()
     if (!state.orgs.length) return renderEmptyOrg()
-    await loadPublicLeadSlug(); await loadMembers(); await loadOpportunities(); await loadTasks(); await loadContacts(); await loadLeads(); await loadLeadDailyActivity(); await loadReceivables(); await loadPayables(); await loadServiceCatalog(); await loadPartnerNetwork(); await loadReservations(); await loadPilotDashboard(); renderWorkspace()
+    await loadPublicLeadSlug(); await loadMembers(); await loadOpportunities(); await loadTasks(); await loadContacts(); await loadLeads(); await loadLeadDailyActivity(); await loadReceivables(); await loadPayables(); await loadServiceCatalog(); await loadPartnerNetwork(); await loadReservations(); await loadPilotDashboard(); renderWorkspace(); await processCheckInFromUrl()
   } catch (error) {
     renderAuth(); message(dbError(error))
   }
