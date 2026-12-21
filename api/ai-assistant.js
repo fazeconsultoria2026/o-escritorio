@@ -234,34 +234,49 @@ export default async function handler(req, res) {
     ['clinic', 'veterinary', 'clinical_labs'].includes(organization.segment) ? 'Em saúde, veterinária ou análises clínicas, não diagnostique, prescreva nem interprete resultados clínicos; limite-se a apoio administrativo e encaminhe questões clínicas a profissional habilitado.' : '',
   ].filter(Boolean).join('\n')
 
-  const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), 7000)
-  try {
-    const geminiResponse = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': process.env.GEMINI_API_KEY,
-      },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0.45, maxOutputTokens: 1200 },
-      }),
-      signal: controller.signal,
-    })
-    if (!geminiResponse.ok) {
-      return respond(res, 502, { error: 'A IA generativa não respondeu. Verifique a chave e a disponibilidade do modelo na Vercel/Google AI Studio.' })
+    const apiKey = (process.env.GEMINI_API_KEY || '').trim()
+  const models = ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.5-flash-lite']
+  let lastErrorDetail = ''
+
+  for (const model of models) {
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), 25000)
+    try {
+      const geminiResponse = await fetch(`https://googleapis.com{model}:generateContent`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+        },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: { temperature: 0.45, maxOutputTokens: 1200 },
+        }),
+        signal: controller.signal,
+      })
+      if (!geminiResponse.ok) {
+        const errBody = await geminiResponse.json().catch(() => ({}))
+        lastErrorDetail = errBody?.error?.message || `HTTP ${geminiResponse.status}`
+        if (geminiResponse.status === 404 || geminiResponse.status === 429 || geminiResponse.status >= 500) {
+          continue
+        }
+        return respond(res, 502, { error: `Erro da API Google (${geminiResponse.status}): ${lastErrorDetail}` })
+      }
+      const result = await geminiResponse.json()
+      const text = result.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('').trim()
+      if (!text) {
+        lastErrorDetail = 'Resposta vazia do modelo.'
+        continue
+      }
+      return respond(res, 200, { mode: 'gemini', model, text })
+    } catch (error) {
+      lastErrorDetail = error?.name === 'AbortError' ? 'Tempo limite excedido (25s).' : (error?.message || 'Falha de conexão.')
+    } finally {
+      clearTimeout(timeout)
     }
-    const result = await geminiResponse.json()
-    const text = result.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('').trim()
-    if (!text) return respond(res, 502, { error: 'A IA não retornou um texto utilizável. Tente novamente.' })
-    return respond(res, 200, { mode: 'gemini', text })
-  } catch (error) {
-    const timedOut = error?.name === 'AbortError'
-    return respond(res, 502, {
-      error: timedOut ? 'A solicitação à IA excedeu o tempo limite. Tente novamente.' : 'Não foi possível conectar à IA generativa. Tente novamente.',
-    })
-  } finally {
-    clearTimeout(timeout)
   }
+
+  return respond(res, 502, {
+    error: `A IA generativa não respondeu (${lastErrorDetail || 'verifique a chave na Vercel/Google AI Studio'}).`,
+  })
 }
