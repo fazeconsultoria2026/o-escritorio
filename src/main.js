@@ -42,6 +42,7 @@ const leadMessageScripts = [
 ]
 const dailyBpoGoals = { lead_created: 10, whatsapp_sent: 15, followup_completed: 5 }
 const pilotGoalDefaults = { new_client_goal: 5, active_partner_goal: 10, monthly_revenue_goal: 10000 }
+const createOrganizationOptionValue = '__create_organization__'
 const stages = [
   ['lead_received', 'Novos leads'], ['contacted', 'Em contato'], ['qualified', 'Qualificados'],
   ['proposal_sent', 'Proposta enviada'], ['negotiation', 'Negociação'],
@@ -86,7 +87,7 @@ const opportunityFieldsBySegment = {
   music: [['performance_type','Formato da apresentação'],['event_date','Data do evento','date'],['event_city','Cidade do evento'],['audience_size','Público estimado'],['event_structure','Estrutura necessária']],
   other: [['need_category','Produto ou serviço solicitado'],['delivery_format','Formato de atendimento'],['target_date','Prazo desejado','date']],
 }
-let state = { session: null, orgs: [], orgId: '', publicLeadSlug: '', publicLeadSlugSchemaReady: false, dailyLeadActivity: { lead_created: 0, whatsapp_sent: 0, followup_completed: 0 }, dailyLeadActivitySchemaReady: false, pilotMetrics: null, pilotGoals: { ...pilotGoalDefaults }, pilotSchemaReady: false, partnerLocationSchemaReady: false, partnerMatchIndex: [], opportunities: [], tasks: [], contacts: [], contactPrivacySchemaReady: false, leads: [], leadsSchemaReady: true, leadFilters: { search: '', segment: '', source: '', temperature: '', status: '' }, receivables: [], payables: [], receivablesSchemaReady: true, payablesSchemaReady: true, members: [], invitationCode: '', services: [], publicServices: [], editingServiceId: '', partners: [], ownPartnerProfile: null, partnerRequests: [], bookableResources: [], reservations: [], reservationSchemaReady: true, spaceCreditPackages: [], spaceCreditClients: [], creditPackageSchemaReady: false, role: '', busy: false, editingContactId: '', activeView: 'overview' }
+let state = { session: null, orgs: [], orgId: '', publicLeadSlug: '', publicLeadSlugSchemaReady: false, dailyLeadActivity: { lead_created: 0, whatsapp_sent: 0, followup_completed: 0 }, dailyLeadActivitySchemaReady: false, pilotMetrics: null, pilotGoals: { ...pilotGoalDefaults }, pilotSchemaReady: false, partnerLocationSchemaReady: false, partnerMatchIndex: [], opportunities: [], tasks: [], contacts: [], contactPrivacySchemaReady: false, leads: [], leadsSchemaReady: true, leadFilters: { search: '', segment: '', source: '', temperature: '', status: '' }, receivables: [], payables: [], receivablesSchemaReady: true, payablesSchemaReady: true, members: [], invitationCode: '', services: [], publicServices: [], editingServiceId: '', partners: [], ownPartnerProfile: null, partnerRequests: [], bookableResources: [], reservations: [], reservationSchemaReady: true, spaceCreditPackages: [], spaceCreditClients: [], spaceCreditContacts: [], creditPackageSchemaReady: false, spaceContactBeneficiarySchemaReady: false, role: '', busy: false, editingContactId: '', activeView: 'overview' }
 
 const workspaceViews = {
   overview: { hash: '#overview', label: 'Visão geral', eyebrow: 'PAINEL DE OPERAÇÃO' },
@@ -413,9 +414,32 @@ async function createOrganization(event) {
   event.preventDefault()
   const form = new FormData(event.currentTarget)
   const { data, error } = await supabase.rpc('create_organization_with_segment_label', { p_name: form.get('name'), p_segment: form.get('segment'), p_custom_segment: form.get('segment') === 'other' ? form.get('custom_segment') : null })
-  if (error) return message(dbError(error))
+  if (error) {
+    const notice = document.querySelector('#organization-create-notice')
+    if (!notice) return message(dbError(error))
+    notice.textContent = dbError(error)
+    notice.dataset.type = 'error'
+    notice.hidden = false
+    return
+  }
+  document.querySelector('#organization-create-dialog')?.close()
   state.orgId = data
   await loadWorkspace()
+}
+function openOrganizationCreateDialog() {
+  const form = document.querySelector('#organization-create-form')
+  form.reset()
+  document.querySelector('#organization-create-notice').hidden = true
+  updateOrganizationCreateCustomSegmentField()
+  document.querySelector('#organization-create-dialog').showModal()
+}
+function closeOrganizationCreateDialog() { document.querySelector('#organization-create-dialog')?.close() }
+function updateOrganizationCreateCustomSegmentField() {
+  const field = document.querySelector('#organization-create-custom-segment-field')
+  const input = field.querySelector('[name="custom_segment"]')
+  const isCustom = document.querySelector('#organization-create-segment').value === 'other'
+  field.hidden = !isCustom
+  input.required = isCustom
 }
 function updateCustomSegmentField() {
   const field = document.querySelector('#custom-segment-field')
@@ -579,37 +603,55 @@ async function loadReservations() {
   if (!state.orgId) return
   state.spaceCreditPackages = []
   state.spaceCreditClients = []
+  state.spaceCreditContacts = []
   state.creditPackageSchemaReady = false
+  state.spaceContactBeneficiarySchemaReady = false
   const expiration = await supabase.rpc('expire_space_credit_packages')
   if (expiration.error && !['PGRST202', '42883'].includes(expiration.error.code)) throw expiration.error
   const clientsPromise = ['owner', 'admin'].includes(state.role)
     ? supabase.rpc('list_space_credit_clients', { p_organization_id: state.orgId })
     : Promise.resolve({ data: [], error: null })
-  const [resources, reservations, packages, clients] = await Promise.all([
+  const creditContactsPromise = state.contactPrivacySchemaReady
+    ? fetchAllRows(() => supabase.from('contacts')
+      .select('id,display_name,company_name,contact_kind,anonymized_at')
+      .eq('organization_id', state.orgId).is('anonymized_at', null)
+      .order('display_name', { ascending: true }))
+    : Promise.resolve([])
+  const [resources, reservations, packages, clients, creditContacts] = await Promise.all([
     supabase.from('bookable_resources').select('id,organization_id,organization_label,name,space_type,description,capacity,hourly_rate,opening_time,closing_time,active').order('name').limit(200),
-    supabase.from('space_reservations').select('id,resource_id,requesting_organization_id,starts_at,ends_at,status,purpose,created_at,credit_package_id,billed_hours,check_in_code,checked_in_at,bookable_resources(name,organization_id,organization_label,space_type,hourly_rate)').order('starts_at', { ascending: true }).limit(200),
-    supabase.from('space_credit_packages').select('id,organization_id,client_organization_id,client_organization_label,package_name,package_period,resource_type,total_hours,used_hours,valid_until,status').order('valid_until', { ascending: true }).limit(500),
+    supabase.from('space_reservations').select('id,resource_id,requesting_organization_id,beneficiary_contact_id,starts_at,ends_at,status,purpose,created_at,credit_package_id,billed_hours,check_in_code,checked_in_at,bookable_resources(name,organization_id,organization_label,space_type,hourly_rate)').order('starts_at', { ascending: true }).limit(200),
+    supabase.from('space_credit_packages').select('id,organization_id,client_organization_id,contact_id,client_organization_label,package_name,package_period,resource_type,total_hours,used_hours,valid_until,status').order('valid_until', { ascending: true }).limit(500),
     clientsPromise,
+    creditContactsPromise,
   ])
   const reservationMissingColumns = reservations.error && ['42703', 'PGRST204'].includes(reservations.error.code)
+  const packageContactColumnMissing = packages.error && ['42703', 'PGRST204'].includes(packages.error.code)
   let reservationRows = reservations
   if (reservationMissingColumns) {
     reservationRows = await supabase.from('space_reservations')
       .select('id,resource_id,requesting_organization_id,starts_at,ends_at,status,purpose,created_at,bookable_resources(name,organization_id,organization_label,space_type,hourly_rate)')
       .order('starts_at', { ascending: true }).limit(200)
   }
+  let packageRows = packages
+  if (packageContactColumnMissing) {
+    packageRows = await supabase.from('space_credit_packages')
+      .select('id,organization_id,client_organization_id,client_organization_label,package_name,package_period,resource_type,total_hours,used_hours,valid_until,status')
+      .order('valid_until', { ascending: true }).limit(500)
+  }
   const missing = [resources.error, reservationRows.error].find((error) => error && ['42P01','PGRST205'].includes(error.code))
   if (missing) { state.reservationSchemaReady = false; state.bookableResources = []; state.reservations = []; return }
   if (resources.error) throw resources.error
   if (reservationRows.error) throw reservationRows.error
-  if (packages.error && !['42P01', 'PGRST205'].includes(packages.error.code)) throw packages.error
+  if (packageRows.error && !['42P01', 'PGRST205'].includes(packageRows.error.code)) throw packageRows.error
   if (clients.error && !['PGRST202', '42883'].includes(clients.error.code)) throw clients.error
   state.reservationSchemaReady = true
   state.bookableResources = resources.data || []
   state.reservations = reservationRows.data || []
-  state.creditPackageSchemaReady = !packages.error && !reservationMissingColumns
-  state.spaceCreditPackages = state.creditPackageSchemaReady ? packages.data || [] : []
+  state.spaceContactBeneficiarySchemaReady = !reservationMissingColumns && !packageContactColumnMissing
+  state.creditPackageSchemaReady = !packageRows.error && !reservationMissingColumns && !packageContactColumnMissing
+  state.spaceCreditPackages = state.creditPackageSchemaReady ? packageRows.data || [] : []
   state.spaceCreditClients = clients.data || []
+  state.spaceCreditContacts = creditContacts
 }
 
 async function loadPilotDashboard() {
@@ -638,7 +680,7 @@ async function loadPilotDashboard() {
 function renderWorkspace() {
   const org = state.orgs.find((item) => item.id === state.orgId)
   const canCreate = ['owner', 'admin', 'member'].includes(state.role)
-  const organizations = state.orgs.map((item) => `<option value="${item.id}" ${item.id === state.orgId ? 'selected' : ''}>${esc(item.display_name)}</option>`).join('')
+  const organizations = `${state.orgs.map((item) => `<option value="${item.id}" ${item.id === state.orgId ? 'selected' : ''}>${esc(item.display_name)}</option>`).join('')}<option value="${createOrganizationOptionValue}">＋ Criar nova organização</option>`
   const openOpportunities = state.opportunities.filter((item) => item.status === 'open')
   const wonOpportunities = state.opportunities.filter((item) => item.status === 'won')
   const closedOpportunities = state.opportunities.filter((item) => item.status === 'won' || item.status === 'lost')
@@ -700,9 +742,10 @@ function renderWorkspace() {
     <dialog id="partner-profile-dialog"><form id="partner-profile-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">REDE · PERFIL PÚBLICO</p><h2>Apresente seus serviços</h2><p class="muted">As informações publicadas ficam visíveis para organizações parceiras.</p></div><button type="button" class="icon-button" id="close-partner-profile" aria-label="Fechar">×</button></div><div id="partner-profile-notice" class="notice" hidden></div><label>Nome público<input name="public_name" required maxlength="160" placeholder="Ex.: Faze Consultoria"></label><label>Resumo dos serviços<textarea name="summary" rows="4" maxlength="1000" placeholder="Conte como sua organização pode ajudar outras empresas"></textarea></label><label>Especialidades, separadas por vírgula<input name="categories" maxlength="500" placeholder="Contabilidade, abertura de empresas"></label><label>Cidades atendidas, separadas por vírgula<input name="service_regions" maxlength="500" placeholder="Garanhuns, Recife"></label><label>Contato público (opcional)<input name="public_contact" maxlength="200" placeholder="E-mail, telefone ou site que pode ser compartilhado"></label><label>Visibilidade<select name="status"><option value="draft">Manter como rascunho</option><option value="published">Publicar no catálogo</option><option value="paused">Pausar publicação</option></select></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-partner-profile">Cancelar</button><button class="button primary" type="submit">Salvar perfil</button></div></form></dialog>
     <dialog id="partner-request-dialog"><form id="partner-request-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">REDE · NOVO PEDIDO</p><h2 id="partner-request-title">Solicitar serviço</h2></div><button type="button" class="icon-button" id="close-partner-request" aria-label="Fechar">×</button></div><div id="partner-request-notice" class="notice" hidden></div><input name="lead_id" type="hidden"><label>Parceiro<select name="partner_organization_id" required><option value="">Selecione um parceiro</option></select></label><label>O que sua organização precisa?<textarea name="need_summary" rows="5" required minlength="5" maxlength="1000" placeholder="Descreva o serviço ou a necessidade. Não inclua dados pessoais ou sigilosos."></textarea></label><label class="consent-field"><input name="approved_share" type="checkbox" required>Autorizo compartilhar este texto com o parceiro selecionado para tratar do pedido.</label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-partner-request">Cancelar</button><button class="button primary" type="submit">Enviar pedido</button></div></form></dialog>
     <dialog id="resource-dialog"><form id="resource-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">ESPAÇO FÍSICO · CADASTRO</p><h2>Disponibilizar espaço</h2></div><button type="button" class="icon-button" id="close-resource" aria-label="Fechar">×</button></div><div id="resource-notice" class="notice" hidden></div><label>Nome do espaço<input name="name" required minlength="2" maxlength="160" placeholder="Ex.: Sala Ipê"></label><div class="form-row"><label>Tipo<select name="space_type"><option value="meeting_room">Sala de reunião</option><option value="private_desk">Mesa privativa</option><option value="podcast_studio">Estúdio de podcast</option></select></label><label>Capacidade (pessoas)<input name="capacity" type="number" min="1" max="100" value="4" required></label></div><label>Descrição<textarea name="description" rows="3" maxlength="1000" placeholder="Equipamentos, estrutura e orientações"></textarea></label><div class="form-row"><label>Valor por hora (R$)<input name="hourly_rate" type="number" min="0" step="0.01" value="0" required></label><label>Disponível das<input name="opening_time" type="time" value="08:00" required></label></div><label>Até<input name="closing_time" type="time" value="18:00" required></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-resource">Cancelar</button><button class="button primary" type="submit">Salvar espaço</button></div></form></dialog>
-    <dialog id="reservation-dialog"><form id="reservation-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">AGENDA · SOLICITAÇÃO</p><h2 id="reservation-title">Reservar espaço</h2></div><button type="button" class="icon-button" id="close-reservation" aria-label="Fechar">×</button></div><div id="reservation-notice" class="notice" hidden></div><input name="resource_id" type="hidden"><label>Data e hora inicial<input name="starts_at" type="datetime-local" required></label><label>Data e hora final<input name="ends_at" type="datetime-local" required></label><label>Forma de cobrança<select name="billing_method"><option value="one_off">Avulsa (cobrança separada)</option><option value="credits">Abatida do Banco de Horas</option></select></label><label id="reservation-package-field" hidden>Pacote de horas<select name="credit_package_id" disabled><option value="">Selecione um pacote</option></select></label><div id="reservation-billing-preview" class="billing-preview" aria-live="polite"></div><label>Finalidade<textarea name="purpose" rows="3" required minlength="3" maxlength="500" placeholder="Ex.: reunião com cliente ou gravação de episódio"></textarea></label><p class="tiny muted">A reserva fica pendente até a confirmação da equipe do espaço. As horas do pacote só são descontadas quando a equipe confirma a reserva.</p><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-reservation">Cancelar</button><button class="button primary" type="submit">Solicitar reserva</button></div></form></dialog>
-    <dialog id="credit-package-dialog"><form id="credit-package-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">ESPAÇO FÍSICO · BANCO DE HORAS</p><h2 id="credit-package-title">Conceder pacote</h2></div><button type="button" class="icon-button" id="close-credit-package" aria-label="Fechar">×</button></div><div id="credit-package-notice" class="notice" hidden></div><label>Empresa cliente ou parceira<select name="client_organization_id" required><option value="">Selecione uma empresa</option></select></label><label>Nome do pacote<input name="package_name" required minlength="2" maxlength="160" placeholder="Ex.: Coworking Flex 20h"></label><div class="form-row"><label>Periodicidade<select name="package_period"><option value="monthly">Mensal</option><option value="one_off">Avulso</option></select></label><label>Espaços permitidos<select name="resource_type"><option value="all">Todos os espaços</option><option value="meeting_room">Sala de reunião</option><option value="private_desk">Mesa privativa</option><option value="podcast_studio">Estúdio de podcast</option></select></label></div><div class="form-row"><label>Total de horas<input name="total_hours" type="number" min="0.01" max="100000" step="0.01" required placeholder="20"></label><label>Válido até<input name="valid_until" type="date" required></label></div><p class="tiny muted">Renovações criam um novo pacote e preservam o histórico e o saldo anterior. A cobrança continua sendo administrada pela equipe, sem serviços pagos externos.</p><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-credit-package">Cancelar</button><button class="button primary" type="submit">Conceder horas</button></div></form></dialog>
+    <dialog id="reservation-dialog"><form id="reservation-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">AGENDA · SOLICITAÇÃO</p><h2 id="reservation-title">Reservar espaço</h2></div><button type="button" class="icon-button" id="close-reservation" aria-label="Fechar">×</button></div><div id="reservation-notice" class="notice" hidden></div><input name="resource_id" type="hidden"><label>Data e hora inicial<input name="starts_at" type="datetime-local" required></label><label>Data e hora final<input name="ends_at" type="datetime-local" required></label><label id="reservation-beneficiary-contact-field" hidden>Contato atendido<select name="beneficiary_contact_id" disabled><option value="">Selecione um contato ativo</option></select></label><label>Forma de cobrança<select name="billing_method"><option value="one_off">Avulsa (cobrança separada)</option><option value="credits">Abatida do Banco de Horas</option></select></label><label id="reservation-package-field" hidden>Pacote de horas<select name="credit_package_id" disabled><option value="">Selecione um pacote</option></select></label><div id="reservation-billing-preview" class="billing-preview" aria-live="polite"></div><label>Finalidade<textarea name="purpose" rows="3" required minlength="3" maxlength="500" placeholder="Ex.: reunião com cliente ou gravação de episódio"></textarea></label><p class="tiny muted">A reserva fica pendente até a confirmação da equipe do espaço. As horas do pacote só são descontadas quando a equipe confirma a reserva.</p><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-reservation">Cancelar</button><button class="button primary" type="submit">Solicitar reserva</button></div></form></dialog>
+    <dialog id="credit-package-dialog"><form id="credit-package-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">ESPAÇO FÍSICO · BANCO DE HORAS</p><h2 id="credit-package-title">Conceder pacote</h2></div><button type="button" class="icon-button" id="close-credit-package" aria-label="Fechar">×</button></div><div id="credit-package-notice" class="notice" hidden></div><label>Tipo de beneficiário<select name="beneficiary_type"><option value="contact">Contato cadastrado no CRM</option><option value="organization">Empresa parceira da rede</option></select></label><label id="credit-package-contact-field">Contato do CRM<select name="contact_id" required><option value="">Selecione um contato ativo</option></select></label><label id="credit-package-organization-field" hidden>Empresa parceira<select name="client_organization_id" disabled><option value="">Selecione uma empresa</option></select></label><p id="credit-package-beneficiary-help" class="tiny muted" aria-live="polite"></p><label>Nome do pacote<input name="package_name" required minlength="2" maxlength="160" placeholder="Ex.: Coworking Flex 20h"></label><div class="form-row"><label>Periodicidade<select name="package_period"><option value="monthly">Mensal</option><option value="one_off">Avulso</option></select></label><label>Espaços permitidos<select name="resource_type"><option value="all">Todos os espaços</option><option value="meeting_room">Sala de reunião</option><option value="private_desk">Mesa privativa</option><option value="podcast_studio">Estúdio de podcast</option></select></label></div><div class="form-row"><label>Total de horas<input name="total_hours" type="number" min="0.01" max="100000" step="0.01" required placeholder="20"></label><label>Válido até<input name="valid_until" type="date" required></label></div><p class="tiny muted">Renovações criam um novo pacote e preservam o histórico e o saldo anterior. A cobrança continua sendo administrada pela equipe, sem serviços pagos externos.</p><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-credit-package">Cancelar</button><button class="button primary" type="submit">Conceder horas</button></div></form></dialog>
     <dialog id="voucher-dialog" class="voucher-dialog"><section class="voucher-card"><div class="dialog-heading"><div><p class="eyebrow">O ESCRITÓRIO · VOUCHER DE RESERVA</p><h2>Check-in do espaço</h2></div><button type="button" class="icon-button" id="close-voucher" aria-label="Fechar">×</button></div><div id="voucher-details" class="voucher-details"></div><canvas id="voucher-qr" width="220" height="220" aria-label="QR Code para validar o check-in"></canvas><p class="tiny muted">A equipe autorizada pode escanear este QR Code para validar o check-in. O código é válido apenas para esta reserva.</p></section></dialog>
+    <dialog id="organization-create-dialog"><form id="organization-create-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">ESPAÇO DE TRABALHO</p><h2>Nova organização</h2></div><button type="button" class="icon-button" id="close-organization-create" aria-label="Fechar">×</button></div><div id="organization-create-notice" class="notice" hidden></div><label>Nome da empresa ou atividade<input name="name" required minlength="2" maxlength="120" placeholder="Ex.: Faze Consultoria"></label><label>Segmento<select name="segment" id="organization-create-segment">${segments.map(([key, label]) => `<option value="${esc(key)}">${esc(label)}</option>`).join('')}</select></label><label id="organization-create-custom-segment-field" hidden>Nome do novo segmento<input name="custom_segment" maxlength="80" placeholder="Ex.: Fotografia e produção audiovisual"></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-organization-create">Cancelar</button><button class="button primary" type="submit">Criar organização</button></div></form></dialog>
     <dialog id="service-dialog"><form id="service-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CATÁLOGO DA ORGANIZAÇÃO</p><h2 id="service-dialog-title">Adicionar serviço</h2></div><button type="button" class="icon-button" id="close-service" aria-label="Fechar">×</button></div><div id="service-notice" class="notice" hidden></div><label>Nome do serviço<input name="name" required maxlength="160" placeholder="Ex.: Consultoria para abertura de empresa"></label><label>Descrição<textarea name="description" rows="4" maxlength="1000" placeholder="Explique o que está incluído e para quem é indicado"></textarea></label><label>Preço inicial (opcional)<input name="price_from" type="number" min="0" step="0.01" placeholder="0,00"></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-service">Cancelar</button><button class="button primary" type="submit">Salvar serviço</button></div></form></dialog>`
   const serviceRegionsInput = app.querySelector('#partner-profile-form [name="service_regions"]')
   serviceRegionsInput.placeholder = 'Garanhuns/PE, Recife/PE'
@@ -719,7 +762,20 @@ function renderWorkspace() {
   setupPartnerMatchingInteractions()
   setupLeadInteractions(canCreate)
   setupDataInteractions()
-  document.querySelector('#org-select').addEventListener('change', async (event) => { state.orgId = event.target.value; state.role = state.orgs.find((item) => item.id === state.orgId)?.role || ''; await refreshWorkspace() })
+  document.querySelector('#org-select').addEventListener('change', async (event) => {
+    if (event.currentTarget.value === createOrganizationOptionValue) {
+      event.currentTarget.value = state.orgId
+      openOrganizationCreateDialog()
+      return
+    }
+    state.orgId = event.target.value
+    state.role = state.orgs.find((item) => item.id === state.orgId)?.role || ''
+    await refreshWorkspace()
+  })
+  document.querySelector('#organization-create-form').addEventListener('submit', createOrganization)
+  document.querySelector('#organization-create-segment').addEventListener('change', updateOrganizationCreateCustomSegmentField)
+  document.querySelector('#close-organization-create').addEventListener('click', closeOrganizationCreateDialog)
+  document.querySelector('#cancel-organization-create').addEventListener('click', closeOrganizationCreateDialog)
   document.querySelector('#logout').addEventListener('click', () => supabase.auth.signOut())
   document.querySelector('#new-opportunity').addEventListener('click', () => openOpportunityDialog())
   document.querySelector('#opportunity-contact').addEventListener('change', updateNewOpportunityContactFields)
@@ -779,7 +835,14 @@ function renderWorkspace() {
   document.querySelector('#close-credit-package').addEventListener('click', closeCreditPackageDialog)
   document.querySelector('#cancel-credit-package').addEventListener('click', closeCreditPackageDialog)
   document.querySelector('#credit-package-form').addEventListener('submit', saveCreditPackage)
-  document.querySelectorAll('.renew-credit-package').forEach((button) => button.addEventListener('click', () => openCreditPackageDialog(button.dataset.clientId, button.dataset.packageName, button.dataset.packageId)))
+  document.querySelector('#credit-package-form [name="beneficiary_type"]').addEventListener('change', updateCreditPackageBeneficiaryFields)
+  document.querySelectorAll('.renew-credit-package').forEach((button) => button.addEventListener('click', () => openCreditPackageDialog(
+    button.dataset.clientId,
+    button.dataset.packageName,
+    button.dataset.packageId,
+    button.dataset.beneficiaryType,
+    button.dataset.contactId,
+  )))
   document.querySelector('#close-voucher').addEventListener('click', closeVoucherDialog)
   document.querySelectorAll('.reservation-voucher').forEach((button) => button.addEventListener('click', () => openVoucherDialog(button.dataset.id)))
   document.querySelector('#new-service').addEventListener('click', () => openServiceDialog())
@@ -1248,7 +1311,17 @@ async function toggleService(id) {
 }
 function resourceCard(resource) {
   const types = { meeting_room: 'Sala de reunião', private_desk: 'Mesa privativa', podcast_studio: 'Estúdio de podcast' }
-  return `<article class="resource-card"><div class="resource-type">${types[resource.space_type] || 'Espaço'} · ${Number(resource.capacity)} pessoa(s)</div><h4>${esc(resource.name)}</h4><p>${esc(resource.description || 'Espaço para uso profissional.')}</p><small>${esc(resource.organization_label)} · ${esc(String(resource.opening_time).slice(0,5))}–${esc(String(resource.closing_time).slice(0,5))}</small><b>${Number(resource.hourly_rate) ? `${money(resource.hourly_rate)} / hora` : 'Consultar condições do plano'}</b><button class="button outline book-resource" data-id="${resource.id}" ${resource.organization_id === state.orgId || !['owner','admin','member'].includes(state.role) ? 'disabled' : ''}>Solicitar reserva</button></article>`
+  const internal = resource.organization_id === state.orgId
+  const canBook = ['owner','admin','member'].includes(state.role)
+  const internalUnavailable = internal && (!state.contactPrivacySchemaReady || !state.spaceContactBeneficiarySchemaReady || !state.spaceCreditContacts.length)
+  const bookingLabel = internal ? 'Reservar para contato' : 'Solicitar reserva'
+  const disabled = !canBook || internalUnavailable
+  const title = internalUnavailable
+    ? !state.spaceContactBeneficiarySchemaReady
+      ? 'Aplique a migration de beneficiários de pacotes para ativar reservas internas.'
+      : 'A lista de contatos ativos exige a migration de LGPD e pelo menos um contato não anonimizado.'
+    : ''
+  return `<article class="resource-card"><div class="resource-type">${types[resource.space_type] || 'Espaço'} · ${Number(resource.capacity)} pessoa(s)</div><h4>${esc(resource.name)}</h4><p>${esc(resource.description || 'Espaço para uso profissional.')}</p><small>${esc(resource.organization_label)} · ${esc(String(resource.opening_time).slice(0,5))}–${esc(String(resource.closing_time).slice(0,5))}</small><b>${Number(resource.hourly_rate) ? `${money(resource.hourly_rate)} / hora` : 'Consultar condições do plano'}</b><button class="button outline book-resource" data-id="${resource.id}" title="${esc(title)}" ${disabled ? 'disabled' : ''}>${bookingLabel}</button></article>`
 }
 function spaceCreditPackagesContent() {
   if (!state.spaceCreditPackages.length) return '<div class="tasks-empty">Nenhum pacote concedido ou disponível para esta organização.</div>'
@@ -1258,12 +1331,22 @@ function spaceCreditPackagesContent() {
   ]))
   const grouped = new Map()
   state.spaceCreditPackages.forEach((creditPackage) => {
-    if (!grouped.has(creditPackage.client_organization_id)) grouped.set(creditPackage.client_organization_id, [])
-    grouped.get(creditPackage.client_organization_id).push(creditPackage)
+    const beneficiaryKey = creditPackage.contact_id
+      ? `contact:${creditPackage.contact_id}`
+      : `organization:${creditPackage.client_organization_id}`
+    if (!grouped.has(beneficiaryKey)) grouped.set(beneficiaryKey, [])
+    grouped.get(beneficiaryKey).push(creditPackage)
   })
-  return `<div class="credit-package-groups">${[...grouped.entries()].map(([clientId, packages]) => {
-    const clientName = partnerNames.get(clientId) || packages[0].client_organization_label || 'Empresa cliente'
-    return `<section class="credit-package-group"><div class="credit-package-company"><h3>${esc(clientName)}</h3><span>${packages.length} pacote(s)</span></div>${packages.map((creditPackage) => {
+  return `<div class="credit-package-groups">${[...grouped.entries()].map(([beneficiaryKey, packages]) => {
+    const beneficiary = packages[0]
+    const contact = beneficiary.contact_id
+      ? state.spaceCreditContacts.find((item) => item.id === beneficiary.contact_id)
+      : null
+    const clientName = contact
+      ? contact.company_name ? `${contact.company_name} · ${contact.display_name}` : contact.display_name
+      : partnerNames.get(beneficiary.client_organization_id) || beneficiary.client_organization_label || 'Empresa cliente'
+    const beneficiaryType = beneficiary.contact_id ? 'Contato do CRM' : 'Empresa parceira'
+    return `<section class="credit-package-group" data-beneficiary="${esc(beneficiaryKey)}"><div class="credit-package-company"><div><h3>${esc(clientName)}</h3><small>${beneficiaryType}</small></div><span>${packages.length} pacote(s)</span></div>${packages.map((creditPackage) => {
       const total = Number(creditPackage.total_hours) || 0
       const used = Number(creditPackage.used_hours) || 0
       const remaining = Math.max(0, total - used)
@@ -1274,7 +1357,7 @@ function spaceCreditPackagesContent() {
       const statusLabel = { active: 'Ativo', exhausted: 'Esgotado', expired: 'Expirado' }[status] || status
       const resourceLabel = { all: 'Todos os espaços', meeting_room: 'Sala de reunião', private_desk: 'Mesa privativa', podcast_studio: 'Estúdio de podcast' }[creditPackage.resource_type]
       const expiryDate = new Intl.DateTimeFormat('pt-BR').format(new Date(`${creditPackage.valid_until}T12:00:00`))
-      return `<article class="credit-package-card"><div class="credit-package-heading"><div><b>${esc(creditPackage.package_name)}</b><span>${creditPackage.package_period === 'monthly' ? 'Mensal' : 'Avulso'} · ${esc(resourceLabel || 'Espaços')}</span></div><span class="result-badge ${status === 'active' ? 'won' : ''}">${statusLabel}</span></div><div class="credit-package-balance"><strong>${remaining.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}h</strong><span>disponíveis de ${total.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}h</span></div><progress value="${progress}" max="100" aria-label="Consumo do pacote: ${progress}%"></progress><div class="credit-package-footer"><span>${used.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}h consumidas</span><span>Válido até ${expiryDate}</span></div>${['owner', 'admin'].includes(state.role) ? `<button type="button" class="button quiet renew-credit-package" data-client-id="${creditPackage.client_organization_id}" data-package-id="${creditPackage.id}" data-package-name="${esc(creditPackage.package_name)}">Conceder / renovar</button>` : ''}</article>`
+      return `<article class="credit-package-card"><div class="credit-package-heading"><div><b>${esc(creditPackage.package_name)}</b><span>${creditPackage.package_period === 'monthly' ? 'Mensal' : 'Avulso'} · ${esc(resourceLabel || 'Espaços')}</span></div><span class="result-badge ${status === 'active' ? 'won' : ''}">${statusLabel}</span></div><div class="credit-package-balance"><strong>${remaining.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}h</strong><span>disponíveis de ${total.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}h</span></div><progress value="${progress}" max="100" aria-label="Consumo do pacote: ${progress}%"></progress><div class="credit-package-footer"><span>${used.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}h consumidas</span><span>Válido até ${expiryDate}</span></div>${['owner', 'admin'].includes(state.role) ? `<button type="button" class="button quiet renew-credit-package" data-client-id="${creditPackage.client_organization_id || ''}" data-contact-id="${creditPackage.contact_id || ''}" data-beneficiary-type="${creditPackage.contact_id ? 'contact' : 'organization'}" data-package-id="${creditPackage.id}" data-package-name="${esc(creditPackage.package_name)}">Conceder / renovar</button>` : ''}</article>`
     }).join('')}</section>`
   }).join('')}</div>`
 }
@@ -1282,15 +1365,22 @@ function reservationCard(reservation) {
   const resource = reservation.bookable_resources || {}
   const host = resource.organization_id === state.orgId
   const canManage = host && ['owner','admin'].includes(state.role)
-  const canCancel = !host && ['owner','admin','member'].includes(state.role) && ['requested','confirmed'].includes(reservation.status)
+  const canCancel = ['owner','admin','member'].includes(state.role)
+    && ['requested','confirmed'].includes(reservation.status)
+    && (!host || reservation.requesting_organization_id === state.orgId)
   const states = { requested: 'Pendente', confirmed: 'Confirmada', declined: 'Recusada', cancelled: 'Cancelada', completed: 'Concluída' }
-  const controls = canManage && ['requested','confirmed'].includes(reservation.status)
+  const statusControl = canManage && ['requested','confirmed'].includes(reservation.status)
     ? `<select class="reservation-status" data-id="${reservation.id}" aria-label="Atualizar status"><option value="${reservation.status}">${states[reservation.status]}</option><option value="confirmed">Confirmar</option><option value="declined">Recusar</option><option value="completed">Concluir</option></select>`
-    : canCancel ? `<button class="button quiet reservation-cancel" data-id="${reservation.id}">Cancelar pedido</button>` : `<span class="result-badge ${reservation.status === 'confirmed' ? 'won' : ''}">${states[reservation.status] || reservation.status}</span>`
+    : `<span class="result-badge ${reservation.status === 'confirmed' ? 'won' : ''}">${states[reservation.status] || reservation.status}</span>`
+  const controls = `${statusControl}${canCancel ? `<button class="button quiet reservation-cancel" data-id="${reservation.id}">Cancelar pedido</button>` : ''}`
   const checkInStatus = reservation.checked_in_at ? `Check-in realizado ${new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(reservation.checked_in_at))}` : 'Check-in pendente'
   const bookingCode = reservation.id.slice(0, 8).toUpperCase()
   const creditNote = reservation.credit_package_id ? ` · Banco de horas: ${Number(reservation.billed_hours || 0).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}h` : ''
-  return `<article class="reservation-row"><div class="reservation-copy"><b>${esc(resource.name || 'Espaço')} · ${host ? 'pedido recebido' : esc(resource.organization_label || 'pedido enviado')}</b><span>${date(reservation.starts_at)} ${new Intl.DateTimeFormat('pt-BR',{hour:'2-digit',minute:'2-digit'}).format(new Date(reservation.starts_at))}–${new Intl.DateTimeFormat('pt-BR',{hour:'2-digit',minute:'2-digit'}).format(new Date(reservation.ends_at))} · Código ${bookingCode}${creditNote}</span><p>${esc(reservation.purpose)}</p>${reservation.status === 'confirmed' ? `<small class="reservation-checkin-status">${esc(checkInStatus)}</small>` : ''}</div>${controls}${reservation.status === 'confirmed' ? `<button type="button" class="button outline reservation-voucher" data-id="${reservation.id}">Gerar Voucher / Check-in QR Code</button>` : ''}</article>`
+  const contact = reservation.beneficiary_contact_id
+    ? state.spaceCreditContacts.find((item) => item.id === reservation.beneficiary_contact_id)
+    : null
+  const contactLabel = contact ? ` · Para ${contact.company_name ? `${contact.company_name} · ` : ''}${contact.display_name}` : ''
+  return `<article class="reservation-row"><div class="reservation-copy"><b>${esc(resource.name || 'Espaço')} · ${host ? 'pedido recebido' : esc(resource.organization_label || 'pedido enviado')}</b><span>${date(reservation.starts_at)} ${new Intl.DateTimeFormat('pt-BR',{hour:'2-digit',minute:'2-digit'}).format(new Date(reservation.starts_at))}–${new Intl.DateTimeFormat('pt-BR',{hour:'2-digit',minute:'2-digit'}).format(new Date(reservation.ends_at))} · Código ${bookingCode}${creditNote}${esc(contactLabel)}</span><p>${esc(reservation.purpose)}</p>${reservation.status === 'confirmed' ? `<small class="reservation-checkin-status">${esc(checkInStatus)}</small>` : ''}</div>${controls}${reservation.status === 'confirmed' ? `<button type="button" class="button outline reservation-voucher" data-id="${reservation.id}">Gerar Voucher / Check-in QR Code</button>` : ''}</article>`
 }
 function partnerRequestsContent(requests) {
   if (!requests.length) return '<div class="tasks-empty">Nenhum pedido enviado ou recebido até agora.</div>'
@@ -1402,6 +1492,19 @@ function openReservationDialog(resourceId) {
   const resource = state.bookableResources.find((item) => item.id === resourceId)
   if (!resource) return
   const form = document.querySelector('#reservation-form'); form.reset(); form.elements.resource_id.value = resourceId
+  const internal = resource.organization_id === state.orgId
+  if (internal && !state.spaceContactBeneficiarySchemaReady) {
+    return setReservationMessage('Aplique a migration de beneficiários de pacotes antes de registrar reservas internas.')
+  }
+  const contactField = document.querySelector('#reservation-beneficiary-contact-field')
+  const contactSelect = form.elements.beneficiary_contact_id
+  contactField.hidden = !internal
+  contactSelect.required = internal
+  contactSelect.disabled = !internal
+  contactSelect.innerHTML = `<option value="">Selecione um contato ativo</option>${state.spaceCreditContacts.map((contact) => {
+    const label = contact.company_name ? `${contact.company_name} · ${contact.display_name}` : contact.display_name
+    return `<option value="${contact.id}">${esc(label)}</option>`
+  }).join('')}`
   const creditOption = [...form.elements.billing_method.options].find((option) => option.value === 'credits')
   if (creditOption) creditOption.disabled = !state.creditPackageSchemaReady
   document.querySelector('#reservation-title').textContent = `Reservar ${resource.name}`
@@ -1423,6 +1526,7 @@ function updateReservationBillingPreview() {
 
   const startsAt = new Date(form.elements.starts_at.value)
   const endsAt = new Date(form.elements.ends_at.value)
+  const beneficiaryContactId = form.elements.beneficiary_contact_id.value
   const hours = !Number.isNaN(startsAt.valueOf()) && !Number.isNaN(endsAt.valueOf()) && endsAt > startsAt
     ? Math.round((endsAt - startsAt) / 3600000 * 100) / 100
     : 0
@@ -1437,7 +1541,10 @@ function updateReservationBillingPreview() {
   const eligible = state.spaceCreditPackages.filter((creditPackage) => (
     resource
     && creditPackage.organization_id === resource.organization_id
-    && creditPackage.client_organization_id === state.orgId
+    && (resource.organization_id === state.orgId
+      ? creditPackage.client_organization_id === null
+        && creditPackage.contact_id === beneficiaryContactId
+      : creditPackage.client_organization_id === state.orgId && creditPackage.contact_id === null)
     && creditPackage.status === 'active'
     && creditPackage.valid_until >= todayKey
     && (creditPackage.resource_type === 'all' || creditPackage.resource_type === resource.space_type)
@@ -1473,6 +1580,11 @@ async function saveReservation(event) {
   const startClock = `${String(startsAt.getHours()).padStart(2,'0')}:${String(startsAt.getMinutes()).padStart(2,'0')}`
   const endClock = `${String(endsAt.getHours()).padStart(2,'0')}:${String(endsAt.getMinutes()).padStart(2,'0')}`
   if (startsAt.toDateString() !== endsAt.toDateString() || startClock < String(resource.opening_time).slice(0,5) || endClock > String(resource.closing_time).slice(0,5)) return setReservationMessage(`Escolha um horário dentro do funcionamento: ${String(resource.opening_time).slice(0,5)} às ${String(resource.closing_time).slice(0,5)} no mesmo dia.`)
+  const internal = resource.organization_id === state.orgId
+  const beneficiaryContactId = internal ? String(form.get('beneficiary_contact_id') || '') : ''
+  if (internal && (!state.contactPrivacySchemaReady || !state.spaceCreditContacts.some((contact) => contact.id === beneficiaryContactId))) {
+    return setReservationMessage('Selecione um contato ativo e não anonimizado para registrar uma reserva interna.')
+  }
   const billingHours = Math.round((endsAt - startsAt) / 3600000 * 100) / 100
   const billingMethod = String(form.get('billing_method') || 'one_off')
   const creditPackageId = billingMethod === 'credits' ? String(form.get('credit_package_id') || '') : ''
@@ -1481,7 +1593,9 @@ async function saveReservation(event) {
     const creditPackage = state.spaceCreditPackages.find((item) => item.id === creditPackageId)
     const remaining = creditPackage ? Number(creditPackage.total_hours) - Number(creditPackage.used_hours) : 0
     if (!creditPackage || creditPackage.organization_id !== resource.organization_id
-      || creditPackage.client_organization_id !== state.orgId
+      || (internal
+        ? creditPackage.client_organization_id !== null || creditPackage.contact_id !== beneficiaryContactId
+        : creditPackage.client_organization_id !== state.orgId || creditPackage.contact_id !== null)
       || (creditPackage.resource_type !== 'all' && creditPackage.resource_type !== resource.space_type)
       || creditPackage.status !== 'active'
       || creditPackage.valid_until < new Date().toISOString().slice(0, 10)
@@ -1494,10 +1608,11 @@ async function saveReservation(event) {
     p_resource_id: resource.id,
     p_starts_at: startsAt.toISOString(),
     p_ends_at: endsAt.toISOString(),
+    p_beneficiary_contact_id: beneficiaryContactId || null,
   })
   if (conflictError) return setReservationMessage(dbError(conflictError))
   if (hasConflict) return setReservationMessage('Esse horário já está ocupado. Escolha outro horário para continuar.')
-  const { error } = await supabase.from('space_reservations').insert({ resource_id: resource.id, requesting_organization_id: state.orgId, starts_at: startsAt.toISOString(), ends_at: endsAt.toISOString(), purpose: String(form.get('purpose') || '').trim(), credit_package_id: creditPackageId || null })
+  const { error } = await supabase.from('space_reservations').insert({ resource_id: resource.id, requesting_organization_id: state.orgId, beneficiary_contact_id: beneficiaryContactId || null, starts_at: startsAt.toISOString(), ends_at: endsAt.toISOString(), purpose: String(form.get('purpose') || '').trim(), credit_package_id: creditPackageId || null })
   if (error) return setReservationMessage(error.code === '23P01' ? 'Esse horário acabou de ser reservado. Escolha outro horário.' : dbError(error))
   closeReservationDialog(); await refreshWorkspace()
 }
@@ -1517,19 +1632,30 @@ function creditPackageCustomerOptions() {
   state.spaceCreditClients.forEach((client) => customers.set(client.client_organization_id, client.client_organization_label))
   state.partners.forEach((partner) => customers.set(partner.organization_id, partner.public_name || partner.organizations?.display_name || 'Empresa parceira'))
   state.spaceCreditPackages.forEach((creditPackage) => {
-    if (!customers.has(creditPackage.client_organization_id)) customers.set(creditPackage.client_organization_id, creditPackage.client_organization_label || 'Empresa cliente')
+    if (creditPackage.client_organization_id && !customers.has(creditPackage.client_organization_id)) {
+      customers.set(creditPackage.client_organization_id, creditPackage.client_organization_label || 'Empresa cliente')
+    }
   })
   return [...customers.entries()].sort((left, right) => left[1].localeCompare(right[1], 'pt-BR'))
 }
-function openCreditPackageDialog(clientId = '', packageName = '', packageId = '') {
+function openCreditPackageDialog(clientId = '', packageName = '', packageId = '', beneficiaryType = 'contact', contactId = '') {
   const form = document.querySelector('#credit-package-form')
   form.reset()
   const customers = creditPackageCustomerOptions()
   const previousPackage = state.spaceCreditPackages.find((item) => item.id === packageId)
   form.elements.client_organization_id.innerHTML = `<option value="">Selecione uma empresa</option>${customers.map(([id, name]) => `<option value="${id}">${esc(name)}</option>`).join('')}`
+  form.elements.contact_id.innerHTML = `<option value="">Selecione um contato ativo</option>${state.spaceCreditContacts.map((contact) => {
+    const label = contact.company_name ? `${contact.company_name} · ${contact.display_name}` : contact.display_name
+    return `<option value="${contact.id}">${esc(label)}</option>`
+  }).join('')}`
+  form.elements.beneficiary_type.value = beneficiaryType || 'contact'
   form.elements.client_organization_id.value = clientId
+  form.elements.contact_id.value = contactId
   form.elements.package_name.value = packageName
   if (previousPackage) {
+    form.elements.beneficiary_type.value = previousPackage.contact_id ? 'contact' : 'organization'
+    form.elements.contact_id.value = previousPackage.contact_id || ''
+    form.elements.client_organization_id.value = previousPackage.client_organization_id || ''
     form.elements.package_period.value = previousPackage.package_period
     form.elements.resource_type.value = previousPackage.resource_type
     form.elements.total_hours.value = Number(previousPackage.total_hours)
@@ -1539,8 +1665,32 @@ function openCreditPackageDialog(clientId = '', packageName = '', packageId = ''
   form.elements.valid_until.value = `${validUntil.getFullYear()}-${String(validUntil.getMonth() + 1).padStart(2, '0')}-${String(validUntil.getDate()).padStart(2, '0')}`
   document.querySelector('#credit-package-title').textContent = packageName ? 'Conceder / renovar pacote' : 'Conceder pacote'
   document.querySelector('#credit-package-notice').hidden = true
-  if (!customers.length) setCreditPackageMessage('Publique o perfil da empresa parceira ou aguarde uma reserva para que ela apareça nesta lista.')
+  updateCreditPackageBeneficiaryFields()
   document.querySelector('#credit-package-dialog').showModal()
+}
+function updateCreditPackageBeneficiaryFields() {
+  const form = document.querySelector('#credit-package-form')
+  if (!form) return
+  const contactSelected = form.elements.beneficiary_type.value === 'contact'
+  const contactField = document.querySelector('#credit-package-contact-field')
+  const organizationField = document.querySelector('#credit-package-organization-field')
+  const contactSelect = form.elements.contact_id
+  const organizationSelect = form.elements.client_organization_id
+  const help = document.querySelector('#credit-package-beneficiary-help')
+
+  contactField.hidden = !contactSelected
+  organizationField.hidden = contactSelected
+  contactSelect.required = contactSelected
+  organizationSelect.required = !contactSelected
+  contactSelect.disabled = !contactSelected || !state.contactPrivacySchemaReady || !state.spaceCreditContacts.length
+  organizationSelect.disabled = contactSelected
+  help.textContent = contactSelected
+    ? state.contactPrivacySchemaReady
+      ? state.spaceCreditContacts.length ? 'Somente contatos ativos e não anonimizados desta organização são exibidos.' : 'Cadastre um contato ativo no CRM antes de conceder um pacote para contato.'
+      : 'A lista segura de contatos exige a migration de LGPD. Aplique-a antes de conceder pacotes para contatos.'
+    : creditPackageCustomerOptions().length
+      ? 'Empresas com perfil publicado ou relacionamento por reserva aparecem nesta lista.'
+      : 'Publique o perfil da empresa parceira ou aguarde uma reserva para que ela apareça nesta lista.'
 }
 function closeCreditPackageDialog() { document.querySelector('#credit-package-dialog')?.close() }
 async function saveCreditPackage(event) {
@@ -1549,9 +1699,17 @@ async function saveCreditPackage(event) {
   const form = new FormData(event.currentTarget)
   const totalHours = Number(form.get('total_hours'))
   if (!Number.isFinite(totalHours) || totalHours <= 0 || totalHours > 100000) return setCreditPackageMessage('Informe um total de horas maior que zero e até 100.000.')
+  const beneficiaryType = String(form.get('beneficiary_type') || '')
+  const contactId = beneficiaryType === 'contact' ? String(form.get('contact_id') || '') : ''
+  const clientOrganizationId = beneficiaryType === 'organization' ? String(form.get('client_organization_id') || '') : ''
+  if (beneficiaryType === 'contact' && (!state.contactPrivacySchemaReady || !state.spaceCreditContacts.some((contact) => contact.id === contactId))) {
+    return setCreditPackageMessage('Selecione um contato ativo e não anonimizado desta organização.')
+  }
+  if (beneficiaryType === 'organization' && !clientOrganizationId) return setCreditPackageMessage('Selecione uma empresa parceira da rede.')
   const { error } = await supabase.rpc('grant_space_credit_package', {
     p_organization_id: state.orgId,
-    p_client_organization_id: String(form.get('client_organization_id') || ''),
+    p_client_organization_id: clientOrganizationId || null,
+    p_contact_id: contactId || null,
     p_package_name: String(form.get('package_name') || '').trim(),
     p_package_period: String(form.get('package_period') || 'one_off'),
     p_resource_type: String(form.get('resource_type') || 'all'),
