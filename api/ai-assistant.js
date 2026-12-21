@@ -243,7 +243,7 @@ export default async function handler(req, res) {
     const timeout = setTimeout(() => controller.abort(), 25000)
     try {
       const geminiHost = ['generativelanguage', 'googleapis', 'com'].join('.')
-      const geminiUrl = `https://${geminiHost}/v1bet/models/${model}:generateContent`
+      const geminiUrl = `https://${geminiHost}/v1beta/models/${model}:generateContent`
       const geminiResponse = await fetch(geminiUrl, {
         method: 'POST',
         headers: {
