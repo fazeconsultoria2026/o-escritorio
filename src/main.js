@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import QRCode from 'qrcode'
+import { aiActions, createLocalAiFallback } from './ai-assistant.js'
 import './style.css'
 
 const env = import.meta.env
@@ -88,6 +89,8 @@ const opportunityFieldsBySegment = {
   other: [['need_category','Produto ou serviço solicitado'],['delivery_format','Formato de atendimento'],['target_date','Prazo desejado','date']],
 }
 let state = { session: null, orgs: [], orgId: '', publicLeadSlug: '', publicLeadSlugSchemaReady: false, dailyLeadActivity: { lead_created: 0, whatsapp_sent: 0, followup_completed: 0 }, dailyLeadActivitySchemaReady: false, pilotMetrics: null, pilotGoals: { ...pilotGoalDefaults }, pilotSchemaReady: false, partnerLocationSchemaReady: false, partnerMatchIndex: [], opportunities: [], tasks: [], contacts: [], contactPrivacySchemaReady: false, leads: [], leadsSchemaReady: true, leadFilters: { search: '', segment: '', source: '', temperature: '', status: '' }, receivables: [], payables: [], receivablesSchemaReady: true, payablesSchemaReady: true, members: [], invitationCode: '', services: [], publicServices: [], editingServiceId: '', partners: [], ownPartnerProfile: null, partnerRequests: [], bookableResources: [], reservations: [], reservationSchemaReady: true, spaceCreditPackages: [], spaceCreditClients: [], spaceCreditContacts: [], creditPackageSchemaReady: false, spaceContactBeneficiarySchemaReady: false, role: '', busy: false, editingContactId: '', activeView: 'overview' }
+let aiAssistant = { selectedRecord: null, result: '', mode: '', history: [], busy: false }
+let aiRequestCounter = 0
 
 const workspaceViews = {
   overview: { hash: '#overview', label: 'Visão geral', eyebrow: 'PAINEL DE OPERAÇÃO' },
@@ -98,6 +101,7 @@ const workspaceViews = {
   team: { hash: '#team', label: 'Equipe', eyebrow: 'ESPAÇO DE TRABALHO' },
   partners: { hash: '#partners', label: 'Rede de parceiros', eyebrow: 'ECOSSISTEMA' },
   reservations: { hash: '#reservations', label: 'Espaços e reservas', eyebrow: 'AGENDA DE ESPAÇOS' },
+  assistant: { hash: '#assistant', label: 'Consultor IA', eyebrow: 'CONSULTORIA · INTELIGÊNCIA ARTIFICIAL' },
   data: { hash: '#data', label: 'Dados, LGPD e Backup', eyebrow: 'PRIVACIDADE · EXPORTAÇÃO' },
 }
 
@@ -133,6 +137,7 @@ function applyWorkspaceView(view = 'overview', { pushHistory = false, scrollToTo
     team: 'Gerencie os acessos e convites deste espaço de trabalho.',
     partners: 'Encontre serviços e acompanhe solicitações entre parceiros.',
     reservations: 'Consulte espaços disponíveis e pedidos de reserva.',
+    assistant: 'Crie materiais comerciais e operacionais alinhados ao segmento da organização.',
     data: 'Exporte os dados da organização e acompanhe as ações de privacidade.',
   }
   layout.querySelector('[data-page-title]').textContent = config.label
@@ -383,6 +388,7 @@ async function acceptOrganizationInvite(event) {
   const form = new FormData(event.currentTarget)
   const { data, error } = await supabase.rpc('accept_organization_invite', { p_invite_id: String(form.get('invite_id') || '').trim() })
   if (error) return message(error.code === '42501' ? 'Confirme o e-mail da sua conta antes de aceitar o convite.' : dbError(error))
+  resetAiAssistant()
   state.orgId = data; state.invitationCode = ''
   await loadWorkspace()
 }
@@ -423,6 +429,7 @@ async function createOrganization(event) {
     return
   }
   document.querySelector('#organization-create-dialog')?.close()
+  resetAiAssistant()
   state.orgId = data
   await loadWorkspace()
 }
@@ -753,7 +760,9 @@ function renderWorkspace() {
   app.querySelector('.metric-grid').insertAdjacentHTML('afterend', pilotDashboardContent())
   app.querySelector('.own-profile-note').insertAdjacentHTML('afterend', partnerRecommendationPanel())
   app.querySelector('.side-nav').insertAdjacentHTML('beforeend', '<a class="nav-item" data-view="leads" href="#leads"><span>◎</span>Prospecção de Leads</a>')
+  app.querySelector('.side-nav').insertAdjacentHTML('beforeend', '<a class="nav-item" data-view="assistant" href="#assistant"><span>✦</span>Consultor IA</a>')
   app.querySelector('.side-nav').insertAdjacentHTML('beforeend', '<a class="nav-item" data-view="data" href="#data"><span>▤</span>Dados, LGPD e Backup</a>')
+  app.querySelector('.page-content').insertAdjacentHTML('beforeend', aiAssistantPanelContent())
   app.insertAdjacentHTML('beforeend', leadDialogsContent())
   app.insertAdjacentHTML('beforeend', leadMatchingDialogContent())
   app.insertAdjacentHTML('beforeend', dataPrivacyDialogsContent())
@@ -762,6 +771,7 @@ function renderWorkspace() {
   setupPartnerMatchingInteractions()
   setupLeadInteractions(canCreate)
   setupDataInteractions()
+  setupAiAssistantInteractions()
   document.querySelector('#org-select').addEventListener('change', async (event) => {
     if (event.currentTarget.value === createOrganizationOptionValue) {
       event.currentTarget.value = state.orgId
@@ -769,6 +779,7 @@ function renderWorkspace() {
       return
     }
     state.orgId = event.target.value
+    resetAiAssistant()
     state.role = state.orgs.find((item) => item.id === state.orgId)?.role || ''
     await refreshWorkspace()
   })
@@ -882,6 +893,7 @@ function setupWorkspaceViews() {
     team: ['.team-panel'],
     partners: ['.partners-panel'],
     reservations: ['.reservations-panel'],
+    assistant: ['.assistant-panel'],
     data: ['.data-panel'],
   }
   for (const [view, selectors] of Object.entries(sectionsByView)) {
@@ -1767,7 +1779,7 @@ function opportunityCard(item) {
   const contact = item.contacts?.company_name || item.contacts?.display_name || 'Contato'
   const editable = ['owner', 'admin', 'member'].includes(state.role)
   const stageOptions = stagesForOrg().map(([key, label]) => `<option value="${key}" ${key === item.stage ? 'selected' : ''}>${label}</option>`).join('')
-  return `<article class="opportunity-card" draggable="${editable}" data-id="${item.id}"><div class="card-top"><span class="source-dot"></span><span>${esc(item.source || 'Origem não informada')}</span></div><h3>${esc(item.title)}</h3><p>${esc(contact)}</p>${opportunityDetailsSummary(item.details)}<div class="card-bottom"><b>${money(item.expected_value)}</b><span>${date(item.next_action_at)}</span></div><label class="stage-mover">Etapa<select class="stage-select" data-id="${item.id}" aria-label="Mover ${esc(item.title)} para outra etapa" ${editable ? '' : 'disabled'}>${stageOptions}</select></label><button class="task-add-button add-task" data-id="${item.id}" ${editable ? '' : 'disabled'}>＋ Adicionar acompanhamento</button><button class="outcome-link record-outcome" data-id="${item.id}" ${editable ? '' : 'disabled'}>Registrar como ganha ou perdida</button></article>`
+  return `<article class="opportunity-card" draggable="${editable}" data-id="${item.id}"><div class="card-top"><span class="source-dot"></span><span>${esc(item.source || 'Origem não informada')}</span></div><h3>${esc(item.title)}</h3><p>${esc(contact)}</p>${opportunityDetailsSummary(item.details)}<div class="card-bottom"><b>${money(item.expected_value)}</b><span>${date(item.next_action_at)}</span></div><label class="stage-mover">Etapa<select class="stage-select" data-id="${item.id}" aria-label="Mover ${esc(item.title)} para outra etapa" ${editable ? '' : 'disabled'}>${stageOptions}</select></label><button class="task-add-button add-task" data-id="${item.id}" ${editable ? '' : 'disabled'}>＋ Adicionar acompanhamento</button><button class="outcome-link record-outcome" data-id="${item.id}" ${editable ? '' : 'disabled'}>Registrar como ganha ou perdida</button><button type="button" class="button outline ai-generate" data-record-type="opportunity" data-id="${item.id}">Gerar com IA</button></article>`
 }
 function opportunityDetailsSummary(details = {}) {
   const labels = new Map(Object.values(opportunityFieldsBySegment).flat().map(([name, label]) => [name, label]))
@@ -2019,7 +2031,7 @@ function leadCard(lead, canCreate) {
     <small>Responsável: ${esc(lead.assigned_to ? memberDisplayName(lead.assigned_to) : 'Sem responsável')} · Captado em ${date(lead.created_at)}</small></div>
     <div class="lead-card-controls">${terminal ? `<span class="result-badge ${lead.status === 'converted' ? 'won' : ''}">${esc(statusLabel)}</span>` : `<label>Status<select class="lead-status-select" data-id="${esc(lead.id)}" ${canCreate ? '' : 'disabled'}>${statusOptions}</select></label>`}
     <label>Temperatura<select class="lead-temperature-select" data-id="${esc(lead.id)}" ${canCreate ? '' : 'disabled'}>${temperatureOptions}</select></label></div>
-    <div class="lead-card-actions"><button type="button" class="button outline lead-action" data-action="whatsapp" data-id="${esc(lead.id)}" ${lead.phone ? '' : 'disabled'}>WhatsApp / roteiros</button><button type="button" class="button outline lead-action" data-action="match" data-id="${esc(lead.id)}">Parceiros recomendados</button><button type="button" class="button outline lead-action" data-action="forward" data-id="${esc(lead.id)}" ${!canCreate || terminal || lead.status === 'discarded' || !state.partners.length ? 'disabled' : ''}>Encaminhar para parceiro</button><button type="button" class="button primary lead-action" data-action="convert" data-id="${esc(lead.id)}" ${!canCreate || terminal || lead.status === 'discarded' ? 'disabled' : ''}>Converter em Oportunidade</button></div>
+    <div class="lead-card-actions"><button type="button" class="button outline lead-action" data-action="whatsapp" data-id="${esc(lead.id)}" ${lead.phone ? '' : 'disabled'}>WhatsApp / roteiros</button><button type="button" class="button outline lead-action" data-action="match" data-id="${esc(lead.id)}">Parceiros recomendados</button><button type="button" class="button outline lead-action" data-action="forward" data-id="${esc(lead.id)}" ${!canCreate || terminal || lead.status === 'discarded' || !state.partners.length ? 'disabled' : ''}>Encaminhar para parceiro</button><button type="button" class="button primary lead-action" data-action="convert" data-id="${esc(lead.id)}" ${!canCreate || terminal || lead.status === 'discarded' ? 'disabled' : ''}>Converter em Oportunidade</button><button type="button" class="button outline ai-generate" data-record-type="lead" data-id="${esc(lead.id)}">Gerar com IA</button></div>
   </article>`
 }
 function publicLeadCaptureLink(source) {
@@ -2089,6 +2101,349 @@ function leadsPanelContent(canCreate) {
     ${state.leadsSchemaReady ? `<div class="lead-filters"><input id="lead-filter-search" type="search" value="${esc(state.leadFilters.search)}" placeholder="Buscar nome, empresa, telefone ou e-mail" aria-label="Buscar leads"><select id="lead-filter-segment"><option value="">Todos os segmentos</option>${segments.map(([key,label]) => `<option value="${key}" ${state.leadFilters.segment === key ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select><select id="lead-filter-source"><option value="">Todas as origens</option>${leadSources.map(([key,label]) => `<option value="${key}" ${state.leadFilters.source === key ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select><select id="lead-filter-temperature"><option value="">Todas as temperaturas</option>${leadTemperatures.map(([key,label]) => `<option value="${key}" ${state.leadFilters.temperature === key ? 'selected' : ''}>${label}</option>`).join('')}</select><select id="lead-filter-status"><option value="">Todos os status</option>${leadStatuses.map(([key,label]) => `<option value="${key}" ${state.leadFilters.status === key ? 'selected' : ''}>${label}</option>`).join('')}</select><span id="lead-filter-count">${filteredLeads().length} lead(s)</span></div><div class="leads-list" id="leads-list">${list}</div>` : `<div class="leads-list">${list}</div>`}
     <p class="lead-privacy-note">Registre somente dados comerciais necessários. A autorização de registro no CRM é solicitada e registrada no momento da conversão; o resumo enviado ao parceiro exige autorização separada.</p>
   </section>`
+}
+function aiAssistantPanelContent() {
+  const recordOptions = [
+    ...state.opportunities.map((item) => ({
+      value: `opportunity:${item.id}`,
+      label: `Oportunidade · ${item.title}`,
+    })),
+    ...state.leads.map((item) => ({
+      value: `lead:${item.id}`,
+      label: `Lead · ${item.company_name || item.name}`,
+    })),
+    ...state.contacts.filter((item) => !item.anonymized_at).map((item) => ({
+      value: `contact:${item.id}`,
+      label: `Contato · ${item.company_name ? `${item.company_name} · ` : ''}${item.display_name}`,
+    })),
+  ]
+  const selectedValue = aiAssistant.selectedRecord
+    ? `${aiAssistant.selectedRecord.type}:${aiAssistant.selectedRecord.id}`
+    : ''
+  const options = recordOptions.map((item) => `<option value="${esc(item.value)}" ${item.value === selectedValue ? 'selected' : ''}>${esc(item.label)}</option>`).join('')
+  const history = aiAssistant.history.length
+    ? `<details class="assistant-history"><summary>Histórico nesta sessão · ${aiAssistant.history.length}</summary><ol>${aiAssistant.history.map((item, index) => ({ item, index })).reverse().map(({ item, index }) => `<li><button type="button" class="assistant-history-item" data-index="${index}"><b>${esc(item.actionLabel)}</b><span>${esc(item.segmentName)} · ${esc(item.time)}</span><small>Restaurar resposta</small></button></li>`).join('')}</ol></details>`
+    : ''
+  return `<section class="assistant-panel" id="assistant">
+    <div class="panel-heading"><div><p class="eyebrow">CONSULTOR IA · POR SEGMENTO</p><h2>Consultor IA O Escritório</h2><p>Materiais comerciais e operacionais alinhados a ${esc(segmentLabel(state.orgs.find((item) => item.id === state.orgId)))}.</p></div><span class="assistant-mark" aria-hidden="true">✦</span></div>
+    <div class="assistant-content">
+      <div class="assistant-context">
+        <label>Usar registro do CRM (opcional)<select id="assistant-record-select"><option value="">Sem registro selecionado</option>${options}</select></label>
+        <p id="assistant-selected-record" class="assistant-selected-record">${aiAssistant.selectedRecord ? `Selecionado: ${esc(aiAssistant.selectedRecord.label)}` : 'Os nomes e identificadores do registro selecionado permanecem neste navegador.'}</p>
+        <label>Contexto comercial sem dados pessoais ou sigilosos<textarea id="assistant-context" rows="4" maxlength="1200" placeholder="Ex.: precisa organizar o fluxo de atendimento e reduzir atrasos nos retornos.">${esc(aiAssistant.context || '')}</textarea></label>
+        <p class="assistant-privacy-note">Ao usar IA generativa, serão enviados à Google o segmento, o contexto digitado, metadados comerciais mínimos e, se publicados, o nome/localização da organização; na ação de parceiros, também os nomes e serviços já públicos no catálogo. Nomes/IDs de contatos e leads, telefones, e-mails, notas e valores do CRM não são enviados. Não inclua dados pessoais, segredos ou informações confidenciais.</p>
+        <label class="assistant-consent"><input id="assistant-privacy-confirm" type="checkbox">Confirmo que o contexto não contém dados pessoais ou confidenciais e autorizo o envio à Google quando a IA generativa estiver configurada.</label>
+      </div>
+      <div class="assistant-actions"><h3>Ações rápidas</h3><div class="assistant-action-grid">${aiActions.map(([key, label]) => `<button type="button" class="button outline assistant-action" data-ai-action="${key}" ${aiAssistant.busy ? 'disabled' : ''}>${esc(label)}</button>`).join('')}</div></div>
+      <form id="assistant-question-form" class="assistant-question-form"><label>Faça uma pergunta livre<textarea id="assistant-question" rows="3" maxlength="1200" placeholder="Ex.: Como estruturar um primeiro diagnóstico para este tipo de cliente?"></textarea></label><button class="button primary" type="submit" ${aiAssistant.busy ? 'disabled' : ''}>Perguntar ao Consultor IA</button></form>
+      <div id="assistant-notice" class="notice" ${aiAssistant.notice ? '' : 'hidden'}>${esc(aiAssistant.notice || '')}</div>
+      <label class="assistant-result-label" for="assistant-result">Resposta do consultor</label><textarea id="assistant-result" rows="14" readonly placeholder="Escolha uma ação rápida ou faça uma pergunta.">${esc(aiAssistant.result)}</textarea>
+      <div class="assistant-result-meta" id="assistant-result-meta">${aiAssistant.mode === 'template' ? 'Resposta de contingência · IA generativa será ativada quando GEMINI_API_KEY estiver configurada na Vercel.' : aiAssistant.mode === 'gemini' ? 'Resposta gerada pelo Consultor IA.' : ''}</div>
+      <div class="assistant-result-actions"><button type="button" class="button outline" id="assistant-copy" ${aiAssistant.result ? '' : 'disabled'}>Copiar texto</button><button type="button" class="button outline" id="assistant-whatsapp" ${aiAssistant.result && assistantContact()?.phone ? '' : 'disabled'}>Enviar no WhatsApp</button><button type="button" class="button quiet" id="assistant-save-notes" ${aiAssistant.result && aiAssistant.selectedRecord && ['owner','admin','member'].includes(state.role) ? '' : 'disabled'}>Salvar nas observações</button></div>
+      ${history}
+    </div>
+  </section>`
+}
+function getAiRecord(type, id) {
+  if (type === 'lead') {
+    const item = state.leads.find((lead) => lead.id === id)
+    return item ? { type, id, label: `${item.company_name || item.name} · ${leadSegmentLabel(item)}`, status: item.status, temperature: item.temperature, source: item.source, segment: item.segment } : null
+  }
+  if (type === 'opportunity') {
+    const item = state.opportunities.find((opportunity) => opportunity.id === id)
+    return item ? { type, id, label: `${item.title} · ${item.stage}`, stage: item.stage, status: item.status, source: item.source } : null
+  }
+  if (type === 'contact') {
+    const item = state.contacts.find((contact) => contact.id === id && !contact.anonymized_at)
+    return item ? { type, id, label: `${item.company_name ? `${item.company_name} · ` : ''}${item.display_name}` } : null
+  }
+  return null
+}
+function assistantContact() {
+  const record = aiAssistant.selectedRecord
+  if (!record) return null
+  if (record.type === 'lead') return state.leads.find((item) => item.id === record.id) || null
+  const contactId = record.type === 'contact'
+    ? record.id
+    : state.opportunities.find((item) => item.id === record.id)?.contact_id
+  return contactId ? state.contacts.find((item) => item.id === contactId && !item.anonymized_at) || null : null
+}
+function setupAiAssistantInteractions() {
+  const panel = document.querySelector('.assistant-panel')
+  if (!panel) return
+  panel.querySelector('#assistant-record-select').addEventListener('change', (event) => {
+    const [type, id] = event.currentTarget.value.split(':')
+    aiAssistant.selectedRecord = id ? getAiRecord(type, id) : null
+    aiAssistant.notice = ''
+    updateAiAssistantPanel()
+  })
+  panel.querySelectorAll('.assistant-action').forEach((button) => {
+    button.addEventListener('click', () => generateAi(button.dataset.aiAction))
+  })
+  panel.querySelector('#assistant-question-form').addEventListener('submit', (event) => {
+    event.preventDefault()
+    generateAi('custom')
+  })
+  panel.querySelector('#assistant-privacy-confirm').addEventListener('change', (event) => {
+    if (!event.currentTarget.checked || !aiAssistant.pendingAction) return
+    const action = aiAssistant.pendingAction
+    aiAssistant.pendingAction = ''
+    void generateAi(action)
+  })
+  panel.querySelector('#assistant-context').addEventListener('input', (event) => { aiAssistant.context = event.currentTarget.value })
+  panel.querySelector('#assistant-copy').addEventListener('click', copyAiAssistantResult)
+  panel.querySelector('#assistant-whatsapp').addEventListener('click', sendAiAssistantWhatsApp)
+  panel.querySelector('#assistant-save-notes').addEventListener('click', saveAiAssistantNotes)
+  panel.querySelectorAll('.assistant-history-item').forEach((button) => {
+    button.addEventListener('click', () => restoreAiAssistantHistory(Number(button.dataset.index)))
+  })
+  document.querySelectorAll('.ai-generate').forEach((button) => {
+    button.addEventListener('click', () => openAiAssistant(button.dataset.recordType, button.dataset.id))
+  })
+  updateAiAssistantPanel()
+}
+function updateAiAssistantPanel() {
+  const panel = document.querySelector('.assistant-panel')
+  if (!panel) return
+  const selected = aiAssistant.selectedRecord
+  panel.querySelector('#assistant-selected-record').textContent = selected
+    ? `Selecionado: ${selected.label}. Apenas etapa/status e temperatura (quando aplicável) serão usados como metadados.`
+    : 'Os nomes e identificadores do registro selecionado permanecem neste navegador.'
+  panel.querySelector('#assistant-result').value = aiAssistant.result
+  const notice = panel.querySelector('#assistant-notice')
+  notice.textContent = aiAssistant.notice || ''
+  notice.dataset.type = aiAssistant.noticeType || 'error'
+  notice.hidden = !aiAssistant.notice
+  panel.querySelector('#assistant-result-meta').textContent = aiAssistant.mode === 'template'
+    ? 'Resposta de contingência · IA generativa será ativada quando GEMINI_API_KEY estiver configurada na Vercel.'
+    : aiAssistant.mode === 'gemini' ? 'Resposta gerada pelo Consultor IA.' : ''
+  const contact = assistantContact()
+  panel.querySelector('#assistant-copy').disabled = aiAssistant.busy || !aiAssistant.result
+  panel.querySelector('#assistant-whatsapp').disabled = aiAssistant.busy || !aiAssistant.result || !normalizeWhatsAppNumber(contact?.phone)
+  panel.querySelector('#assistant-save-notes').disabled = aiAssistant.busy || !aiAssistant.result || !selected || !['owner','admin','member'].includes(state.role)
+  panel.querySelector('#assistant-privacy-confirm').disabled = aiAssistant.busy
+  panel.querySelector('#assistant-record-select').disabled = aiAssistant.busy
+  panel.querySelector('#assistant-context').disabled = aiAssistant.busy
+  panel.querySelector('#assistant-question').disabled = aiAssistant.busy
+  panel.querySelectorAll('.assistant-action, #assistant-question-form button').forEach((button) => { button.disabled = aiAssistant.busy })
+  document.querySelectorAll('.ai-generate').forEach((button) => { button.disabled = aiAssistant.busy })
+}
+function openAiAssistant(type, id) {
+  if (aiAssistant.busy) return
+  aiAssistant.selectedRecord = getAiRecord(type, id)
+  aiAssistant.result = ''
+  aiAssistant.mode = ''
+  aiAssistant.notice = ''
+  const select = document.querySelector('#assistant-record-select')
+  if (select && aiAssistant.selectedRecord) select.value = `${type}:${id}`
+  updateAiAssistantPanel()
+  applyWorkspaceView('assistant', { pushHistory: true })
+  void generateAi('proposal')
+}
+function resetAiAssistant() {
+  aiRequestCounter += 1
+  aiAssistant = { selectedRecord: null, result: '', mode: '', history: [], busy: false, context: '', notice: '' }
+}
+function restoreAiAssistantHistory(index) {
+  const item = aiAssistant.history[index]
+  if (!item) return
+  const selected = item.record ? getAiRecord(item.record.type, item.record.id) : null
+  if (item.record && !selected) {
+    aiAssistant.notice = 'O registro associado a esta resposta não está mais disponível nesta organização.'
+    aiAssistant.noticeType = 'error'
+    updateAiAssistantPanel()
+    return
+  }
+  aiAssistant.selectedRecord = selected
+  const select = document.querySelector('#assistant-record-select')
+  if (select) select.value = selected ? `${selected.type}:${selected.id}` : ''
+  aiAssistant.result = item.text
+  aiAssistant.mode = item.mode
+  aiAssistant.notice = 'Resposta restaurada do histórico temporário desta sessão.'
+  aiAssistant.noticeType = 'info'
+  updateAiAssistantPanel()
+}
+function refreshAiSelectedRecord() {
+  if (!aiAssistant.selectedRecord) return
+  const updated = getAiRecord(aiAssistant.selectedRecord.type, aiAssistant.selectedRecord.id)
+  if (!updated || updated.label !== aiAssistant.selectedRecord.label) {
+    resetAiAssistant()
+    return
+  }
+  aiAssistant.selectedRecord = updated
+}
+async function generateAi(action) {
+  if (aiAssistant.busy) return
+  const question = document.querySelector('#assistant-question').value.trim()
+  if (action === 'custom' && question.length < 5) {
+    aiAssistant.notice = 'Escreva uma pergunta com pelo menos 5 caracteres.'
+    aiAssistant.noticeType = 'error'
+    updateAiAssistantPanel()
+    return
+  }
+  const orgId = state.orgId
+  const requestId = ++aiRequestCounter
+  const record = aiAssistant.selectedRecord
+  const segment = state.orgs.find((item) => item.id === orgId)
+  aiAssistant.busy = true
+  aiAssistant.notice = ''
+  aiAssistant.noticeType = ''
+  updateAiAssistantPanel()
+  const payload = {
+    organizationId: orgId,
+    action,
+    question,
+    context: aiAssistant.context,
+    consent: document.querySelector('#assistant-privacy-confirm').checked,
+    record: record ? {
+      type: record.type,
+      stage: record.stage,
+      status: record.status,
+      temperature: record.temperature,
+      source: record.source,
+      segment: record.segment,
+    } : {},
+  }
+  try {
+    let response
+    try {
+      response = await fetch('/api/ai-assistant', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${state.session.access_token}`,
+        },
+        body: JSON.stringify(payload),
+      })
+    } catch {
+      response = null
+    }
+    if (requestId !== aiRequestCounter || orgId !== state.orgId) return
+    let result
+    const localDevServer = ['localhost', '127.0.0.1'].includes(location.hostname)
+    const missingServerlessRoute = response?.status === 404
+    const localRouteUnavailable = localDevServer && response?.ok && !response.headers.get('content-type')?.includes('application/json')
+    if (!response || missingServerlessRoute || localRouteUnavailable) {
+      result = {
+        mode: 'template',
+        text: createLocalAiFallback({
+          action,
+          segmentName: segmentLabel(segment),
+          context: action === 'custom' ? question : aiAssistant.context,
+          record: payload.record,
+        }),
+        message: localDevServer
+          ? 'Modo de contingência local: a rota serverless não está disponível no Vite. Publique na Vercel e configure GEMINI_API_KEY para ativar a IA generativa.'
+          : 'Modo de contingência: a rota serverless ainda não está publicada. Configure-a na Vercel e adicione GEMINI_API_KEY para ativar a IA generativa.',
+      }
+    } else if (!response.headers.get('content-type')?.includes('application/json')) {
+      aiAssistant.notice = `A função do Consultor IA respondeu em formato inesperado (HTTP ${response.status}). Revise a implantação da Vercel.`
+      return
+    } else {
+      const data = await response.json()
+      if (!response.ok) {
+        if (response.status === 428) aiAssistant.pendingAction = action
+        aiAssistant.notice = data.error || 'Não foi possível gerar a resposta.'
+        aiAssistant.noticeType = 'error'
+        return
+      }
+      result = data
+    }
+    aiAssistant.pendingAction = ''
+    aiAssistant.result = result.text
+    aiAssistant.mode = result.mode
+    aiAssistant.notice = result.message || ''
+    aiAssistant.noticeType = result.mode === 'template' ? 'info' : ''
+    aiAssistant.history.push({
+      actionLabel: aiActions.find(([key]) => key === action)?.[1] || 'Pergunta livre',
+      segmentName: segmentLabel(segment),
+      time: new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date()),
+      text: result.text,
+      mode: result.mode,
+      record: record ? { type: record.type, id: record.id } : null,
+    })
+    aiAssistant.history = aiAssistant.history.slice(-10)
+  } catch (error) {
+    aiAssistant.notice = `Erro ao preparar a resposta: ${error.message || 'tente novamente.'}`
+    aiAssistant.noticeType = 'error'
+  } finally {
+    if (requestId === aiRequestCounter && orgId === state.orgId) {
+      aiAssistant.busy = false
+      updateAiAssistantPanel()
+    }
+  }
+}
+async function copyAiAssistantResult() {
+  if (!aiAssistant.result) return
+  try {
+    await navigator.clipboard.writeText(aiAssistant.result)
+    aiAssistant.notice = 'Texto copiado.'
+    aiAssistant.noticeType = 'success'
+  } catch {
+    aiAssistant.notice = 'Não foi possível copiar automaticamente. Selecione o texto da resposta e copie manualmente.'
+    aiAssistant.noticeType = 'error'
+  }
+  updateAiAssistantPanel()
+}
+function sendAiAssistantWhatsApp() {
+  const contact = assistantContact()
+  const phone = normalizeWhatsAppNumber(contact?.phone)
+  if (!phone || !aiAssistant.result) {
+    aiAssistant.notice = 'Selecione um lead, contato ou oportunidade vinculada a um telefone válido.'
+    updateAiAssistantPanel()
+    return
+  }
+  const url = `https://wa.me/${phone}?text=${encodeURIComponent(aiAssistant.result)}`
+  window.open(url, '_blank', 'noopener,noreferrer')
+}
+async function saveAiAssistantNotes() {
+  if (!aiAssistant.result || !aiAssistant.selectedRecord || !['owner','admin','member'].includes(state.role)) {
+    aiAssistant.notice = 'Selecione um registro CRM e tenha permissão de edição para salvar as observações.'
+    updateAiAssistantPanel()
+    return
+  }
+  const record = aiAssistant.selectedRecord
+  const entry = `Consultor IA · ${new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date())}\n${aiAssistant.result}`
+  let result
+  if (record.type === 'lead') {
+    const lead = state.leads.find((item) => item.id === record.id)
+    if (!lead) return message('O lead selecionado não está mais disponível nesta organização.')
+    result = await supabase.from('leads').update({
+      notes: [lead.notes, entry].filter(Boolean).join('\n\n'),
+    }).eq('organization_id', state.orgId).eq('id', lead.id).select('id').maybeSingle()
+  } else if (record.type === 'contact') {
+    const contact = state.contacts.find((item) => item.id === record.id && !item.anonymized_at)
+    if (!contact) return message('O contato selecionado não está mais disponível ou foi anonimizado.')
+    result = await supabase.from('contacts').update({
+      notes: [contact.notes, entry].filter(Boolean).join('\n\n'),
+    }).eq('organization_id', state.orgId).eq('id', contact.id).select('id').maybeSingle()
+  } else {
+    const opportunity = state.opportunities.find((item) => item.id === record.id)
+    if (!opportunity) return message('A oportunidade selecionada não está mais disponível nesta organização.')
+    const details = { ...(opportunity.details || {}) }
+    details.ai_observations = [details.ai_observations, entry].filter(Boolean).join('\n\n')
+    if (new TextEncoder().encode(JSON.stringify(details)).length > 16000) {
+      aiAssistant.notice = 'As observações desta oportunidade estão próximas do limite. Revise ou reduza os dados registrados antes de salvar.'
+      updateAiAssistantPanel()
+      return
+    }
+    result = await supabase.from('opportunities').update({ details })
+      .eq('organization_id', state.orgId).eq('id', opportunity.id).select('id').maybeSingle()
+  }
+  if (result.error) {
+    aiAssistant.notice = `Não foi possível salvar nas observações: ${dbError(result.error)}`
+    updateAiAssistantPanel()
+    return
+  }
+  if (!result.data) {
+    aiAssistant.notice = 'Nenhuma observação foi salva. Confirme se o registro ainda pertence à organização ativa.'
+    updateAiAssistantPanel()
+    return
+  }
+  aiAssistant.notice = 'Resposta salva nas observações do registro selecionado.'
+  aiAssistant.noticeType = 'success'
+  await refreshWorkspace()
+  updateAiAssistantPanel()
 }
 function dataManagementPanel() {
   const canManage = ['owner', 'admin'].includes(state.role)
@@ -2669,14 +3024,14 @@ function dbError(error) {
   return error.message || 'Não foi possível concluir a operação.'
 }
 async function refreshWorkspace() {
-  try { await loadOrganizations(); await loadPublicLeadSlug(); await loadMembers(); await loadOpportunities(); await loadTasks(); await loadContacts(); await loadLeads(); await loadLeadDailyActivity(); await loadReceivables(); await loadPayables(); await loadServiceCatalog(); await loadPartnerNetwork(); await loadReservations(); await loadPilotDashboard(); renderWorkspace() }
+  try { await loadOrganizations(); await loadPublicLeadSlug(); await loadMembers(); await loadOpportunities(); await loadTasks(); await loadContacts(); await loadLeads(); await loadLeadDailyActivity(); await loadReceivables(); await loadPayables(); await loadServiceCatalog(); await loadPartnerNetwork(); await loadReservations(); await loadPilotDashboard(); refreshAiSelectedRecord(); renderWorkspace() }
   catch (error) { app.querySelector('#notice')?.removeAttribute('hidden'); message(dbError(error)) }
 }
 async function loadWorkspace() {
   try {
     await loadOrganizations()
     if (!state.orgs.length) return renderEmptyOrg()
-    await loadPublicLeadSlug(); await loadMembers(); await loadOpportunities(); await loadTasks(); await loadContacts(); await loadLeads(); await loadLeadDailyActivity(); await loadReceivables(); await loadPayables(); await loadServiceCatalog(); await loadPartnerNetwork(); await loadReservations(); await loadPilotDashboard(); renderWorkspace(); await processCheckInFromUrl()
+    await loadPublicLeadSlug(); await loadMembers(); await loadOpportunities(); await loadTasks(); await loadContacts(); await loadLeads(); await loadLeadDailyActivity(); await loadReceivables(); await loadPayables(); await loadServiceCatalog(); await loadPartnerNetwork(); await loadReservations(); await loadPilotDashboard(); refreshAiSelectedRecord(); renderWorkspace(); await processCheckInFromUrl()
   } catch (error) {
     renderAuth(); message(dbError(error))
   }
