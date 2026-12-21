@@ -242,7 +242,9 @@ export default async function handler(req, res) {
     const controller = new AbortController()
     const timeout = setTimeout(() => controller.abort(), 25000)
     try {
-      const geminiResponse = await fetch(`https://googleapis.com{model}:generateContent`, {
+      const geminiHost = 'https://' + 'https://googleapis.com'
+      const geminiUrl = `${geminiHost}/v1beta/models/${model}:generateContent`
+      const geminiResponse = await fetch(geminiUrl, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
