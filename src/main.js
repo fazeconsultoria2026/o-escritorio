@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import QRCode from 'qrcode'
 import { aiActions, createLocalAiFallback, formatAiResponse } from './ai-assistant.js'
+import { generatePixPayload, normalizeMerchantText } from './pix.js'
 import './style.css'
 
 const env = import.meta.env
@@ -88,7 +89,7 @@ const opportunityFieldsBySegment = {
   music: [['performance_type','Formato da apresentação'],['event_date','Data do evento','date'],['event_city','Cidade do evento'],['audience_size','Público estimado'],['event_structure','Estrutura necessária']],
   other: [['need_category','Produto ou serviço solicitado'],['delivery_format','Formato de atendimento'],['target_date','Prazo desejado','date']],
 }
-let state = { session: null, orgs: [], orgId: '', publicLeadSlug: '', publicLeadSlugSchemaReady: false, dailyLeadActivity: { lead_created: 0, whatsapp_sent: 0, followup_completed: 0 }, dailyLeadActivitySchemaReady: false, pilotMetrics: null, pilotGoals: { ...pilotGoalDefaults }, pilotSchemaReady: false, partnerLocationSchemaReady: false, partnerMatchIndex: [], opportunities: [], tasks: [], contacts: [], contactPrivacySchemaReady: false, leads: [], leadsSchemaReady: true, leadFilters: { search: '', segment: '', source: '', temperature: '', status: '' }, receivables: [], payables: [], receivablesSchemaReady: true, payablesSchemaReady: true, members: [], invitationCode: '', services: [], publicServices: [], editingServiceId: '', partners: [], ownPartnerProfile: null, partnerRequests: [], bookableResources: [], reservations: [], reservationSchemaReady: true, spaceCreditPackages: [], spaceCreditClients: [], spaceCreditContacts: [], creditPackageSchemaReady: false, spaceContactBeneficiarySchemaReady: false, role: '', busy: false, editingContactId: '', activeView: 'overview' }
+let state = { session: null, orgs: [], orgId: '', organizationPixSchemaReady: false, financialHybridSchemaReady: false, publicLeadSlug: '', publicLeadSlugSchemaReady: false, dailyLeadActivity: { lead_created: 0, whatsapp_sent: 0, followup_completed: 0 }, dailyLeadActivitySchemaReady: false, pilotMetrics: null, pilotGoals: { ...pilotGoalDefaults }, pilotSchemaReady: false, partnerLocationSchemaReady: false, partnerPixSchemaReady: false, partnerMatchIndex: [], opportunities: [], tasks: [], contacts: [], contactPrivacySchemaReady: false, leads: [], leadsSchemaReady: true, leadFilters: { search: '', segment: '', source: '', temperature: '', status: '' }, receivables: [], payables: [], receivablesSchemaReady: true, payablesSchemaReady: true, members: [], invitationCode: '', services: [], publicServices: [], editingServiceId: '', partners: [], ownPartnerProfile: null, partnerRequests: [], bookableResources: [], reservations: [], reservationSchemaReady: true, spaceCreditPackages: [], spaceCreditClients: [], spaceCreditContacts: [], creditPackageSchemaReady: false, spaceContactBeneficiarySchemaReady: false, role: '', busy: false, editingContactId: '', pendingQuickSaleContact: false, quickSaleContactId: '', activeView: 'overview' }
 let aiAssistant = { selectedRecord: null, result: '', mode: '', history: [], busy: false }
 let aiRequestCounter = 0
 
@@ -381,6 +382,16 @@ async function loadOrganizations() {
   state.orgs = (data || []).filter((row) => row.organizations).map((row) => ({ ...row.organizations, role: row.role }))
   if (!state.orgId || !state.orgs.some((org) => org.id === state.orgId)) state.orgId = state.orgs[0]?.id || ''
   state.role = state.orgs.find((org) => org.id === state.orgId)?.role || ''
+  state.organizationPixSchemaReady = false
+  const organizationPix = state.orgId
+    ? await supabase.from('organizations').select('pix_key,pix_key_type,pix_beneficiary_name').eq('id', state.orgId).maybeSingle()
+    : { data: null, error: null }
+  if (organizationPix.error && !['42703', 'PGRST204'].includes(organizationPix.error.code)) throw organizationPix.error
+  if (!organizationPix.error) {
+    state.organizationPixSchemaReady = true
+    const organization = state.orgs.find((item) => item.id === state.orgId)
+    if (organization) Object.assign(organization, organizationPix.data || {})
+  }
 }
 async function loadPublicLeadSlug() {
   state.publicLeadSlug = ''
@@ -566,9 +577,20 @@ async function loadServiceCatalog() {
 }
 async function loadReceivables() {
   if (!state.orgId) return
-  const { data, error } = await supabase.from('receivables').select('id,contact_id,opportunity_id,description,amount,due_date,status,paid_at,created_at,contacts(display_name,company_name),opportunities(title)').eq('organization_id', state.orgId).order('due_date', { ascending: true }).limit(300)
-  if (error && ['42P01','PGRST205'].includes(error.code)) { state.receivables = []; state.receivablesSchemaReady = false; return }
+  const { data, error } = await supabase.from('receivables').select('id,contact_id,opportunity_id,description,amount,due_date,status,paid_at,created_at,payment_method,origin_category,pix_payload,external_payment_id,payment_url,partner_organization_id,split_type,hub_commission_percent,hub_amount,partner_amount,contacts(display_name,company_name),opportunities(title)').eq('organization_id', state.orgId).order('due_date', { ascending: true }).limit(300)
+  if (error && ['42P01','PGRST205'].includes(error.code)) { state.receivables = []; state.receivablesSchemaReady = false; state.financialHybridSchemaReady = false; return }
+  if (error && ['42703','PGRST204'].includes(error.code)) {
+    const legacy = await supabase.from('receivables')
+      .select('id,contact_id,opportunity_id,description,amount,due_date,status,paid_at,created_at,contacts(display_name,company_name),opportunities(title)')
+      .eq('organization_id', state.orgId).order('due_date', { ascending: true }).limit(300)
+    if (legacy.error) throw legacy.error
+    state.financialHybridSchemaReady = false
+    state.receivablesSchemaReady = true
+    state.receivables = legacy.data || []
+    return
+  }
   if (error) throw error
+  state.financialHybridSchemaReady = true
   state.receivablesSchemaReady = true; state.receivables = data || []
 }
 async function loadPayables() {
@@ -581,16 +603,19 @@ async function loadPayables() {
 
 async function loadPartnerNetwork() {
   state.partnerLocationSchemaReady = false
+  state.partnerPixSchemaReady = false
   if (!state.orgId) return
   const [profileWithLocation, sent, received] = await Promise.all([
-    supabase.from('partner_profiles').select('organization_id,public_name,summary,categories,service_regions,city,state,public_contact,status').eq('organization_id', state.orgId).maybeSingle(),
+    supabase.from('partner_profiles').select('organization_id,public_name,summary,categories,service_regions,city,state,public_contact,status,pix_key,pix_key_type,pix_beneficiary_name').eq('organization_id', state.orgId).maybeSingle(),
     supabase.from('partner_requests').select('id,requesting_organization_id,partner_organization_id,need_summary,status,created_at').eq('requesting_organization_id', state.orgId).order('created_at', { ascending: false }).limit(50),
     supabase.from('partner_requests').select('id,requesting_organization_id,partner_organization_id,need_summary,status,created_at').eq('partner_organization_id', state.orgId).order('created_at', { ascending: false }).limit(50),
   ])
   let ownProfile = profileWithLocation
   state.partnerLocationSchemaReady = !profileWithLocation.error
+  state.partnerPixSchemaReady = !profileWithLocation.error
   if (profileWithLocation.error && ['42703', 'PGRST204'].includes(profileWithLocation.error.code)) {
     state.partnerLocationSchemaReady = false
+    state.partnerPixSchemaReady = false
     ownProfile = await supabase.from('partner_profiles')
       .select('organization_id,public_name,summary,categories,service_regions,public_contact,status')
       .eq('organization_id', state.orgId).maybeSingle()
@@ -600,11 +625,12 @@ async function loadPartnerNetwork() {
   let directory
   try {
     directory = await fetchAllRows(() => supabase.from('partner_profiles')
-      .select('organization_id,public_name,summary,categories,service_regions,city,state,public_contact,status,organizations(display_name,segment,custom_segment)')
+      .select('organization_id,public_name,summary,categories,service_regions,city,state,public_contact,status,pix_key,pix_key_type,pix_beneficiary_name,organizations(display_name,segment,custom_segment)')
       .eq('status', 'published').order('organization_id'))
   } catch (error) {
     if (!['42703', 'PGRST204'].includes(error.code)) throw error
     state.partnerLocationSchemaReady = false
+    state.partnerPixSchemaReady = false
     directory = await fetchAllRows(() => supabase.from('partner_profiles')
       .select('organization_id,public_name,summary,categories,service_regions,public_contact,status,organizations(display_name,segment,custom_segment)')
       .eq('status', 'published').order('organization_id'))
@@ -752,7 +778,12 @@ function renderWorkspace() {
       <section class="pipeline-panel" id="pipeline"><div class="panel-heading"><div><h2>Funil de oportunidades</h2><p>Etapas adaptadas para ${esc(segmentLabel(org))}; arraste os cartões ou escolha uma etapa</p></div><button class="button outline" id="refresh">Atualizar ↻</button></div><div class="pipeline-board">${grouped}</div></section>
       <section class="tasks-panel"><div class="panel-heading"><div><h2>Acompanhamentos</h2><p>Tarefas em aberto ligadas às oportunidades</p></div></div><div class="tasks-list">${taskRows}</div></section>
       <section class="tasks-panel results-panel"><div class="panel-heading"><div><h2>Resultados encerrados</h2><p>Oportunidades ganhas ou perdidas recentemente</p></div></div><div class="results-list">${closedRows}</div></section>
-      <section class="receivables-panel" id="finance"><div class="panel-heading"><div><h2>Valores a receber</h2><p>Controle de cobranças e recebimentos; pagamentos são registrados manualmente</p></div><button class="button primary" id="new-receivable" ${canCreate ? '' : 'disabled'}>＋ Nova cobrança</button></div>${state.receivablesSchemaReady ? `<div class="receivables-summary"><article><span>Em aberto</span><b>${money(openReceivables.reduce((sum,item) => sum + Number(item.amount),0))}</b><small>${openReceivables.length} cobrança(s)</small></article><article><span>Em atraso</span><b>${money(overdueReceivables.reduce((sum,item) => sum + Number(item.amount),0))}</b><small>${overdueReceivables.length} cobrança(s)</small></article><article><span>Recebido neste mês</span><b>${money(paidThisMonth.reduce((sum,item) => sum + Number(item.amount),0))}</b><small>${paidThisMonth.length} recebimento(s) registrado(s)</small></article></div><div class="receivables-list">${state.receivables.length ? state.receivables.map(receivableCard).join('') : '<div class="tasks-empty">Nenhuma cobrança registrada.</div>'}</div>` : '<div class="reservation-setup"><b>Controle financeiro aguardando ativação</b><p>A tabela segura de valores a receber está no repositório. Aplique a migração correspondente no Supabase para ativar esta área.</p></div>'}</section>
+      <section class="receivables-panel" id="finance">
+        <div class="panel-heading"><div><h2>Valores a receber</h2><p>Pix Copia e Cola/QR, dinheiro físico e registros manuais; as baixas são confirmadas pela equipe.</p></div><div class="finance-toolbar"><button class="button outline" id="new-receivable" ${canCreate ? '' : 'disabled'}>＋ Nova cobrança</button><button class="button primary" id="new-quick-sale" ${canCreate && state.financialHybridSchemaReady ? '' : 'disabled'}>Venda rápida / avulso</button></div></div>
+        ${state.financialHybridSchemaReady ? `<div class="receivables-summary"><article><span>Em aberto</span><b>${money(openReceivables.reduce((sum,item) => sum + Number(item.amount),0))}</b><small>${openReceivables.length} cobrança(s)</small></article><article><span>Em atraso</span><b>${money(overdueReceivables.reduce((sum,item) => sum + Number(item.amount),0))}</b><small>${overdueReceivables.length} cobrança(s)</small></article><article><span>Recebido neste mês</span><b>${money(paidThisMonth.reduce((sum,item) => sum + Number(item.amount),0))}</b><small>${paidThisMonth.length} recebimento(s) registrado(s)</small></article></div><div class="receivables-list">${state.receivables.length ? state.receivables.map(receivableCard).join('') : '<div class="tasks-empty">Nenhuma cobrança registrada.</div>'}</div>` : '<div class="reservation-setup"><b>Financeiro híbrido aguardando ativação</b><p>Aplique a migration <code>20261221180000_financial_hybrid_pix_split.sql</code> no Supabase para habilitar Pix, vendas rápidas e splits.</p></div>'}
+      </section>
+      ${organizationPixSettingsContent(org)}
+      ${paymentProviderStatusContent()}
       <section class="payables-panel"><div class="panel-heading"><div><h2>Contas a pagar</h2><p>Despesas previstas e pagamentos informados pela equipe</p></div><button class="button outline" id="new-payable" ${canCreate ? '' : 'disabled'}>＋ Nova conta</button></div>${state.payablesSchemaReady ? `<div class="receivables-summary"><article><span>A pagar</span><b>${money(openPayables.reduce((sum,item) => sum + Number(item.amount),0))}</b><small>${openPayables.length} conta(s)</small></article><article><span>Em atraso</span><b>${money(overduePayables.reduce((sum,item) => sum + Number(item.amount),0))}</b><small>${overduePayables.length} conta(s)</small></article><article><span>Pagas neste mês</span><b>${money(state.payables.filter((item) => item.status==='paid' && item.paid_at && new Date(item.paid_at).getMonth()===today.getMonth() && new Date(item.paid_at).getFullYear()===today.getFullYear()).reduce((sum,item) => sum + Number(item.amount),0))}</b><small>Registro manual</small></article></div><div class="receivables-list">${state.payables.length ? state.payables.map(payableCard).join('') : '<div class="tasks-empty">Nenhuma conta a pagar cadastrada.</div>'}</div>` : '<div class="reservation-setup"><b>Contas a pagar aguardando ativação</b><p>A tabela de contas a pagar ainda não está disponível neste banco. Sincronize a migração financeira antes de usar esta área.</p></div>'}</section>
       <section class="contacts-panel" id="contacts"><div class="panel-heading"><div><h2>Agenda de contatos</h2><p>Contatos e empresas deste espaço de trabalho</p></div><button class="button primary" id="new-contact" ${canCreate ? '' : 'disabled'}>＋ Novo contato</button></div><div class="contacts-toolbar"><input id="contact-search" type="search" placeholder="Buscar por nome, empresa ou e-mail" aria-label="Buscar contatos"><span>${state.contacts.length} contatos</span></div><div class="contacts-list" id="contacts-list">${contactsContent(state.contacts, canCreate)}</div></section>
       <section class="team-panel" id="team"><div class="panel-heading"><div><h2>Equipe e convites</h2><p>${state.members.length} integrante(s) ativo(s) neste espaço de trabalho</p></div><button class="button outline" id="new-team-invite" ${['owner','admin'].includes(state.role) ? '' : 'disabled'}>Convidar integrante</button></div><div class="team-summary">${teamMembersContent(state.members)}</div><form id="team-invite-form" class="team-invite-form" ${state.showInviteForm ? '' : 'hidden'}><div id="team-invite-notice" class="notice" hidden></div><div class="form-row"><label>E-mail do convidado<input name="email" type="email" required maxlength="254" placeholder="pessoa@empresa.com"></label><label>Acesso<select name="role"><option value="member">Integrante</option><option value="admin">Administrador</option><option value="viewer">Somente leitura</option></select></label></div><p class="tiny muted">O código de convite será mostrado aqui. Compartilhe-o com a pessoa por seu canal habitual; a plataforma não envia e-mail automaticamente. O convidado precisa confirmar o e-mail da conta antes de aceitar.</p><button class="button primary" type="submit">Criar convite</button></form>${state.invitationCode ? `<div class="invite-code-card"><div><b>Convite criado</b><span>Compartilhe este código com o e-mail indicado. A pessoa deve entrar na conta com esse mesmo e-mail.</span><code>${esc(state.invitationCode)}</code></div><button class="button outline" id="copy-invitation">Copiar código</button></div>` : ''}<div class="team-accept"><div><b>Recebeu um convite?</b><span>Insira o código para entrar neste espaço. O convite só funciona para o e-mail ao qual foi enviado.</span></div><form id="workspace-accept-invite" class="inline-invite-form"><input name="invite_id" required placeholder="Código do convite"><button class="button outline" type="submit">Aceitar convite</button></form></div></section>
@@ -767,7 +798,9 @@ function renderWorkspace() {
     <dialog id="contact-dialog"><form id="contact-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CRM · CONTATOS</p><h2 id="contact-dialog-title">Novo contato</h2></div><button type="button" class="icon-button" id="close-contact-dialog" aria-label="Fechar">×</button></div><div id="contact-notice" class="notice" hidden></div><label>Nome<input name="display_name" required minlength="1" maxlength="160" placeholder="Nome da pessoa ou empresa"></label><label>Empresa (opcional)<input name="company_name" maxlength="160" placeholder="Nome comercial"></label><div class="form-row"><label>E-mail<input name="email" type="email" maxlength="254" placeholder="contato@empresa.com"></label><label>Telefone<input name="phone" type="tel" maxlength="40" placeholder="(87) 99999-9999"></label></div><div class="form-row"><label>Origem<input name="source" maxlength="160" placeholder="Indicação, evento…"></label><label class="consent-field"><input name="consent" type="checkbox">Tenho autorização para registrar e usar este e-mail ou telefone.</label></div><label>Observações (opcional)<textarea name="notes" rows="3" maxlength="2000" placeholder="Informações comerciais necessárias"></textarea></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-contact-dialog">Cancelar</button><button class="button primary" type="submit">Salvar contato</button></div></form></dialog>
     <dialog id="receivable-dialog"><form id="receivable-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">FINANCEIRO · CONTAS A RECEBER</p><h2>Nova cobrança</h2></div><button type="button" class="icon-button" id="close-receivable" aria-label="Fechar">×</button></div><div id="receivable-notice" class="notice" hidden></div><label>Descrição<input name="description" required minlength="2" maxlength="240" placeholder="Ex.: Parcela de consultoria"></label><div class="form-row"><label>Valor (R$)<input name="amount" type="number" required min="0.01" step="0.01" placeholder="0,00"></label><label>Vencimento<input name="due_date" type="date" required></label></div><label>Contato (opcional)<select name="contact_id"><option value="">Sem vínculo</option>${state.contacts.map((contact) => `<option value="${contact.id}">${esc(contact.display_name)}${contact.company_name ? ` · ${esc(contact.company_name)}` : ''}</option>`).join('')}</select></label><label>Oportunidade (opcional)<select name="opportunity_id"><option value="">Sem vínculo</option>${state.opportunities.map((item) => `<option value="${item.id}">${esc(item.title)}</option>`).join('')}</select></label><p class="tiny muted">Esta tela registra valores e recebimentos informados pela equipe. Ela não movimenta dinheiro nem confirma pagamentos automaticamente.</p><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-receivable">Cancelar</button><button class="button primary" type="submit">Registrar cobrança</button></div></form></dialog>
     <dialog id="payable-dialog"><form id="payable-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">FINANCEIRO · CONTAS A PAGAR</p><h2>Nova conta</h2></div><button type="button" class="icon-button" id="close-payable" aria-label="Fechar">×</button></div><div id="payable-notice" class="notice" hidden></div><label>Fornecedor<input name="supplier_name" required minlength="2" maxlength="160" placeholder="Ex.: Fornecedor de materiais"></label><label>Descrição<input name="description" required minlength="2" maxlength="240" placeholder="Ex.: Parcela de aluguel"></label><div class="form-row"><label>Valor (R$)<input name="amount" type="number" required min="0.01" step="0.01" placeholder="0,00"></label><label>Vencimento<input name="due_date" type="date" required></label></div><p class="tiny muted">Registro de planejamento e baixa manual, sem pagamento automático.</p><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-payable">Cancelar</button><button class="button primary" type="submit">Registrar conta</button></div></form></dialog>
-    <dialog id="partner-profile-dialog"><form id="partner-profile-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">REDE · PERFIL PÚBLICO</p><h2>Apresente seus serviços</h2><p class="muted">As informações publicadas ficam visíveis para organizações parceiras.</p></div><button type="button" class="icon-button" id="close-partner-profile" aria-label="Fechar">×</button></div><div id="partner-profile-notice" class="notice" hidden></div><label>Nome público<input name="public_name" required maxlength="160" placeholder="Ex.: Faze Consultoria"></label><label>Resumo dos serviços<textarea name="summary" rows="4" maxlength="1000" placeholder="Conte como sua organização pode ajudar outras empresas"></textarea></label><label>Especialidades, separadas por vírgula<input name="categories" maxlength="500" placeholder="Contabilidade, abertura de empresas"></label><label>Cidades atendidas, separadas por vírgula<input name="service_regions" maxlength="500" placeholder="Garanhuns, Recife"></label><label>Contato público (opcional)<input name="public_contact" maxlength="200" placeholder="E-mail, telefone ou site que pode ser compartilhado"></label><label>Visibilidade<select name="status"><option value="draft">Manter como rascunho</option><option value="published">Publicar no catálogo</option><option value="paused">Pausar publicação</option></select></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-partner-profile">Cancelar</button><button class="button primary" type="submit">Salvar perfil</button></div></form></dialog>
+    <dialog id="quick-sale-dialog"><form id="quick-sale-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">FINANCEIRO · VENDA RÁPIDA</p><h2>Recebimento avulso / cafeteria</h2></div><button type="button" class="icon-button" id="close-quick-sale" aria-label="Fechar">×</button></div><div id="quick-sale-notice" class="notice" hidden></div><label>Contato cadastrado no CRM<select name="contact_id" required><option value="">Selecione um contato ativo</option>${state.contacts.filter((contact) => !contact.anonymized_at).map((contact) => `<option value="${contact.id}">${esc(contact.company_name ? `${contact.company_name} · ${contact.display_name}` : contact.display_name)}</option>`).join('')}</select></label><button type="button" class="button quiet quick-sale-new-contact">＋ Cadastrar contato em um clique</button><label>Descrição<input name="description" required minlength="2" maxlength="240" placeholder="Ex.: Café e consumo no balcão"></label><div class="form-row"><label>Categoria<select name="origin_category"><option value="cafeteria_pos">Cafeteria / Consumo</option><option value="space_single_use">Uso avulso Espaço / Estúdio</option><option value="plan_subscription">Plano / assinatura</option><option value="bpo_service">Serviço BPO</option><option value="partner_intermediation">Intermediação Parceiro</option><option value="other">Outro</option></select></label><label>Valor (R$)<input name="amount" type="number" required min="0.01" step="0.01" placeholder="0,00"></label></div><div class="form-row"><label>Forma de pagamento<select name="payment_method"><option value="pix_native">Pix Nativo (QR Code)</option><option value="cash">Dinheiro Físico</option><option value="card_manual">Cartão Presencial</option></select></label><label>Vencimento<input name="due_date" type="date" required></label></div><label class="consent-field"><input name="received_now" type="checkbox">Recebido agora (baixa manual imediata)</label><div class="quick-sale-split"><label>Split Livre de Parceiro<select name="split_type"><option value="none">Sem split</option><option value="hub_receives">O Escritório recebe e controla o repasse</option><option value="partner_receives">Parceiro recebe</option></select></label><div class="quick-sale-split-fields" hidden><label>Parceiro<select name="partner_organization_id" disabled><option value="">Selecione um parceiro publicado</option>${state.partners.map((partner) => `<option value="${partner.organization_id}">${esc(partner.public_name || partner.organizations?.display_name || 'Parceiro')}</option>`).join('')}</select></label><label>Comissão do O Escritório (%)<input name="hub_commission_percent" type="number" min="0" max="100" step="0.01" value="0" disabled></label><p class="tiny muted">O banco calcula a comissão e a parte do parceiro. Ao baixar um recebimento com repasse, a conta a pagar correspondente é criada automaticamente.</p></div></div><p class="tiny muted">A venda avulsa exige vínculo a um contato cadastrado. O Pix gera apenas a cobrança; confira o recebimento e registre a baixa manualmente.</p><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-quick-sale">Cancelar</button><button class="button primary" type="submit">Registrar venda / cobrança</button></div></form></dialog>
+    <dialog id="pix-dialog" class="pix-dialog"><section class="pix-charge-card"><div class="dialog-heading"><div><p class="eyebrow">PIX NATIVO · BR CODE</p><h2>Cobrança Pix</h2></div><button type="button" class="icon-button" id="close-pix" aria-label="Fechar">×</button></div><div id="pix-charge-notice" class="notice" hidden></div><div class="pix-charge-details" id="pix-charge-details"></div><canvas id="pix-qr" width="240" height="240" aria-label="QR Code Pix para pagamento"></canvas><label>Pix Copia e Cola<textarea id="pix-payload" rows="4" readonly></textarea></label><p class="tiny muted">A cobrança não comprova pagamento. Confirme no banco e registre a baixa no Financeiro. O link abre o WhatsApp com o texto preenchido, mas não envia automaticamente.</p><div class="pix-charge-actions"><button type="button" class="button outline" id="copy-pix">Copiar Pix Copia e Cola</button><button type="button" class="button primary" id="send-pix-whatsapp">Enviar Cobrança no WhatsApp</button></div></section></dialog>
+    <dialog id="partner-profile-dialog"><form id="partner-profile-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">REDE · PERFIL PÚBLICO</p><h2>Apresente seus serviços</h2><p class="muted">As informações publicadas ficam visíveis para organizações parceiras.</p></div><button type="button" class="icon-button" id="close-partner-profile" aria-label="Fechar">×</button></div><div id="partner-profile-notice" class="notice" hidden></div><label>Nome público<input name="public_name" required maxlength="160" placeholder="Ex.: Faze Consultoria"></label><label>Resumo dos serviços<textarea name="summary" rows="4" maxlength="1000" placeholder="Conte como sua organização pode ajudar outras empresas"></textarea></label><label>Especialidades, separadas por vírgula<input name="categories" maxlength="500" placeholder="Contabilidade, abertura de empresas"></label><label>Cidades atendidas, separadas por vírgula<input name="service_regions" maxlength="500" placeholder="Garanhuns, Recife"></label><div class="form-row"><label>Cidade da sede<input name="city" required maxlength="100" placeholder="Garanhuns"></label><label>UF<input name="state" required minlength="2" maxlength="2" pattern="[A-Za-z]{2}" placeholder="PE"></label></div><label>Contato público (opcional)<input name="public_contact" maxlength="200" placeholder="E-mail, telefone ou site que pode ser compartilhado"></label><fieldset class="profile-pix-fields" ${state.partnerPixSchemaReady ? '' : 'disabled'}><legend>Pix para cobranças recebidas pelo parceiro</legend><div class="form-row"><label>Tipo da chave<select name="pix_key_type"><option value="cpf">CPF</option><option value="cnpj">CNPJ</option><option value="email">E-mail</option><option value="phone">Telefone</option><option value="random">Aleatória</option></select></label><label>Chave Pix<input name="pix_key" maxlength="77" placeholder="Opcional"></label></div><label>Nome do recebedor<input name="pix_beneficiary_name" maxlength="25" placeholder="Sem acentos, até 25 caracteres"></label>${state.partnerPixSchemaReady ? '' : '<small>Aplique a migration financeira híbrida para cadastrar os dados Pix do parceiro.</small>'}</fieldset><label>Visibilidade<select name="status"><option value="draft">Manter como rascunho</option><option value="published">Publicar no catálogo</option><option value="paused">Pausar publicação</option></select></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-partner-profile">Cancelar</button><button class="button primary" type="submit">Salvar perfil</button></div></form></dialog>
     <dialog id="partner-request-dialog"><form id="partner-request-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">REDE · NOVO PEDIDO</p><h2 id="partner-request-title">Solicitar serviço</h2></div><button type="button" class="icon-button" id="close-partner-request" aria-label="Fechar">×</button></div><div id="partner-request-notice" class="notice" hidden></div><input name="lead_id" type="hidden"><label>Parceiro<select name="partner_organization_id" required><option value="">Selecione um parceiro</option></select></label><label>O que sua organização precisa?<textarea name="need_summary" rows="5" required minlength="5" maxlength="1000" placeholder="Descreva o serviço ou a necessidade. Não inclua dados pessoais ou sigilosos."></textarea></label><label class="consent-field"><input name="approved_share" type="checkbox" required>Autorizo compartilhar este texto com o parceiro selecionado para tratar do pedido.</label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-partner-request">Cancelar</button><button class="button primary" type="submit">Enviar pedido</button></div></form></dialog>
     <dialog id="resource-dialog"><form id="resource-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">ESPAÇO FÍSICO · CADASTRO</p><h2>Disponibilizar espaço</h2></div><button type="button" class="icon-button" id="close-resource" aria-label="Fechar">×</button></div><div id="resource-notice" class="notice" hidden></div><label>Nome do espaço<input name="name" required minlength="2" maxlength="160" placeholder="Ex.: Sala Ipê"></label><div class="form-row"><label>Tipo<select name="space_type"><option value="meeting_room">Sala de reunião</option><option value="private_desk">Mesa privativa</option><option value="podcast_studio">Estúdio de podcast</option></select></label><label>Capacidade (pessoas)<input name="capacity" type="number" min="1" max="100" value="4" required></label></div><label>Descrição<textarea name="description" rows="3" maxlength="1000" placeholder="Equipamentos, estrutura e orientações"></textarea></label><div class="form-row"><label>Valor por hora (R$)<input name="hourly_rate" type="number" min="0" step="0.01" value="0" required></label><label>Disponível das<input name="opening_time" type="time" value="08:00" required></label></div><label>Até<input name="closing_time" type="time" value="18:00" required></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-resource">Cancelar</button><button class="button primary" type="submit">Salvar espaço</button></div></form></dialog>
     <dialog id="reservation-dialog"><form id="reservation-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">AGENDA · SOLICITAÇÃO</p><h2 id="reservation-title">Reservar espaço</h2></div><button type="button" class="icon-button" id="close-reservation" aria-label="Fechar">×</button></div><div id="reservation-notice" class="notice" hidden></div><input name="resource_id" type="hidden"><label>Data e hora inicial<input name="starts_at" type="datetime-local" required></label><label>Data e hora final<input name="ends_at" type="datetime-local" required></label><label id="reservation-beneficiary-contact-field" hidden>Contato atendido<select name="beneficiary_contact_id" disabled><option value="">Selecione um contato ativo</option></select></label><label>Forma de cobrança<select name="billing_method"><option value="one_off">Avulsa (cobrança separada)</option><option value="credits">Abatida do Banco de Horas</option></select></label><label id="reservation-package-field" hidden>Pacote de horas<select name="credit_package_id" disabled><option value="">Selecione um pacote</option></select></label><div id="reservation-billing-preview" class="billing-preview" aria-live="polite"></div><label>Finalidade<textarea name="purpose" rows="3" required minlength="3" maxlength="500" placeholder="Ex.: reunião com cliente ou gravação de episódio"></textarea></label><p class="tiny muted">A reserva fica pendente até a confirmação da equipe do espaço. As horas do pacote só são descontadas quando a equipe confirma a reserva.</p><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-reservation">Cancelar</button><button class="button primary" type="submit">Solicitar reserva</button></div></form></dialog>
@@ -823,8 +856,9 @@ function renderWorkspace() {
   document.querySelector('#outcome-status').addEventListener('change', updateLossReasonVisibility)
   document.querySelectorAll('.record-outcome').forEach((button) => button.addEventListener('click', () => openOutcomeDialog(button.dataset.id)))
   document.querySelector('#new-contact').addEventListener('click', () => openContactDialog())
-  document.querySelector('#close-contact-dialog').addEventListener('click', closeContactDialog)
-  document.querySelector('#cancel-contact-dialog').addEventListener('click', closeContactDialog)
+  document.querySelector('#close-contact-dialog').addEventListener('click', () => { state.pendingQuickSaleContact = false; closeContactDialog() })
+  document.querySelector('#cancel-contact-dialog').addEventListener('click', () => { state.pendingQuickSaleContact = false; closeContactDialog() })
+  document.querySelector('#contact-dialog').addEventListener('close', () => { state.pendingQuickSaleContact = false })
   document.querySelector('#contact-form').addEventListener('submit', saveContact)
   document.querySelector('#contact-search').addEventListener('input', filterContacts)
   document.querySelectorAll('.edit-contact').forEach((button) => button.addEventListener('click', () => openContactDialog(button.dataset.id)))
@@ -834,6 +868,25 @@ function renderWorkspace() {
   document.querySelector('#cancel-receivable').addEventListener('click', closeReceivableDialog)
   document.querySelector('#receivable-form').addEventListener('submit', saveReceivable)
   document.querySelectorAll('.mark-receivable-paid').forEach((button) => button.addEventListener('click', () => markReceivablePaid(button.dataset.id)))
+  document.querySelectorAll('.view-pix-charge').forEach((button) => button.addEventListener('click', () => {
+    const item = state.receivables.find((receivable) => receivable.id === button.dataset.id)
+    if (item) void showPixDialog(item)
+  }))
+  document.querySelector('#new-quick-sale').addEventListener('click', () => openQuickSaleDialog())
+  document.querySelector('#close-quick-sale').addEventListener('click', closeQuickSaleDialog)
+  document.querySelector('#cancel-quick-sale').addEventListener('click', closeQuickSaleDialog)
+  document.querySelector('#quick-sale-form').addEventListener('submit', saveQuickSale)
+  document.querySelector('#quick-sale-form').elements.payment_method.addEventListener('change', updateQuickSalePaymentFields)
+  document.querySelector('#quick-sale-form').elements.split_type.addEventListener('change', updateQuickSaleSplitFields)
+  document.querySelector('.quick-sale-new-contact').addEventListener('click', () => {
+    state.pendingQuickSaleContact = true
+    closeQuickSaleDialog()
+    openContactDialog()
+  })
+  document.querySelector('#organization-pix-form')?.addEventListener('submit', saveOrganizationPixSettings)
+  document.querySelector('#close-pix').addEventListener('click', closePixDialog)
+  document.querySelector('#copy-pix').addEventListener('click', copyPixPayload)
+  document.querySelector('#send-pix-whatsapp').addEventListener('click', sendPixChargeWhatsApp)
   document.querySelector('#new-payable').addEventListener('click', openPayableDialog)
   document.querySelector('#close-payable').addEventListener('click', closePayableDialog)
   document.querySelector('#cancel-payable').addEventListener('click', closePayableDialog)
@@ -1226,13 +1279,29 @@ function partnerCard(partner, canRequest) {
   const segmentName = segmentLabel(organization)
   return `<article class="partner-card"><div class="partner-card-top"><div class="partner-avatar">${esc((partner.public_name || organization.display_name || '?')[0].toUpperCase())}</div><span>${esc(segmentName)}</span></div><h3>${esc(partner.public_name || organization.display_name || 'Parceiro')}</h3><p>${esc(partner.summary || 'Serviços disponíveis para organizações do ecossistema.')}</p>${partner.city && partner.state ? `<small>Sede: ${esc(partner.city)}/${esc(partner.state)}</small>` : ''}${partner.categories?.length ? `<div class="partner-tags">${partner.categories.map((item) => `<span>${esc(item)}</span>`).join('')}</div>` : ''}${partner.service_regions?.length ? `<small>Atende: ${esc(partner.service_regions.join(', '))}</small>` : ''}${partner.public_contact ? `<small>Contato: ${esc(partner.public_contact)}</small>` : ''}<button class="button outline request-partner" data-id="${partner.organization_id}" ${canRequest ? '' : 'disabled'}>Solicitar serviço</button></article>`
 }
+function organizationPixSettingsContent(organization) {
+  const canEdit = ['owner', 'admin'].includes(state.role)
+  const disabled = !state.organizationPixSchemaReady || !canEdit
+  return `<section class="finance-settings-panel">
+    <div class="panel-heading"><div><h2>Chave Pix do O Escritório</h2><p>Usada para gerar cobranças QR e Copia e Cola. Não há confirmação automática de pagamento.</p></div></div>
+    ${state.organizationPixSchemaReady ? `<form id="organization-pix-form" class="organization-pix-form"><div class="form-row"><label>Tipo da chave<select name="pix_key_type" ${disabled ? 'disabled' : ''}><option value="cpf" ${organization?.pix_key_type === 'cpf' ? 'selected' : ''}>CPF</option><option value="cnpj" ${organization?.pix_key_type === 'cnpj' ? 'selected' : ''}>CNPJ</option><option value="email" ${organization?.pix_key_type === 'email' ? 'selected' : ''}>E-mail</option><option value="phone" ${organization?.pix_key_type === 'phone' ? 'selected' : ''}>Telefone</option><option value="random" ${organization?.pix_key_type === 'random' ? 'selected' : ''}>Aleatória</option></select></label><label>Chave Pix<input name="pix_key" maxlength="77" value="${esc(organization?.pix_key || '')}" placeholder="Informe a chave da organização" ${disabled ? 'disabled' : ''}></label></div><div class="form-row"><label>Nome do recebedor<input name="pix_beneficiary_name" maxlength="25" value="${esc(organization?.pix_beneficiary_name || '')}" placeholder="Nome sem acentos (até 25 caracteres)" ${disabled ? 'disabled' : ''}></label><span class="pix-settings-note">O nome será convertido para letras sem acentos no padrão BR Code.</span></div><div id="organization-pix-notice" class="notice" hidden></div><button type="submit" class="button outline" ${disabled ? 'disabled' : ''}>Salvar dados Pix</button>${!canEdit ? '<p class="tiny muted">Somente proprietários e administradores podem alterar a chave Pix.</p>' : ''}</form>` : '<div class="reservation-setup"><b>Cadastro Pix aguardando ativação</b><p>Aplique a migration financeira híbrida para configurar a chave Pix desta organização.</p></div>'}
+  </section>`
+}
+function paymentProviderStatusContent() {
+  return `<section class="payment-provider-panel"><div class="panel-heading"><div><h2>Conectores de pagamento</h2><p>Provedores ainda não processam cobranças nem movimentam valores.</p></div></div><div class="payment-provider-list">${[['Asaas','asaas'],['Mercado Pago','mercadopago'],['Efí Bank','efi']].map(([label, provider]) => `<article><b>${label}</b><span>Pronto para ativação via API</span><small>Conector disponível somente após configuração e validação comercial.</small></article>`).join('')}</div></section>`
+}
 function receivableCard(item) {
   const contact = item.contacts?.company_name || item.contacts?.display_name || item.opportunities?.title || 'Sem contato vinculado'
   const today = new Date(); today.setHours(0,0,0,0)
   const due = new Date(`${item.due_date}T12:00:00`)
   const overdue = item.status === 'open' && due < today
   const status = item.status === 'paid' ? 'Recebida' : item.status === 'cancelled' ? 'Cancelada' : overdue ? 'Em atraso' : 'Em aberto'
-  return `<article class="receivable-row"><div class="receivable-copy"><b>${esc(item.description)}</b><span>${esc(contact)} · Vencimento ${new Intl.DateTimeFormat('pt-BR').format(due)}</span></div><strong>${money(item.amount)}</strong><span class="result-badge ${item.status === 'paid' ? 'won' : overdue ? 'lost' : ''}">${status}</span>${item.status === 'open' ? `<button class="button quiet mark-receivable-paid" data-id="${item.id}" ${['owner','admin','member'].includes(state.role) ? '' : 'disabled'}>Registrar recebimento</button>` : ''}</article>`
+  const method = ({ pix_native: 'Pix Nativo', cash: 'Dinheiro', card_manual: 'Cartão presencial', asaas: 'Asaas', mercadopago: 'Mercado Pago', efi: 'Efí Bank' })[item.payment_method] || 'Manual'
+  const category = ({ plan_subscription: 'Plano', cafeteria_pos: 'Cafeteria', space_single_use: 'Uso avulso de espaço', bpo_service: 'Serviço BPO', partner_intermediation: 'Intermediação de parceiro', other: 'Avulso' })[item.origin_category] || ''
+  const split = item.split_type && item.split_type !== 'none'
+    ? ` · Split ${item.split_type === 'hub_receives' ? 'O Escritório recebe' : 'parceiro recebe'} (${Number(item.hub_commission_percent || 0).toLocaleString('pt-BR')}% O Escritório)`
+    : ''
+  return `<article class="receivable-row"><div class="receivable-copy"><b>${esc(item.description)}</b><span>${esc(contact)} · ${esc(category)} · ${esc(method)} · Vencimento ${new Intl.DateTimeFormat('pt-BR').format(due)}${esc(split)}</span></div><strong>${money(item.amount)}</strong><span class="result-badge ${item.status === 'paid' ? 'won' : overdue ? 'lost' : ''}">${status}</span>${item.pix_payload ? `<button type="button" class="button outline view-pix-charge" data-id="${item.id}">Ver QR Pix</button>` : ''}${item.status === 'open' ? `<button class="button quiet mark-receivable-paid" data-id="${item.id}" ${['owner','admin','member'].includes(state.role) ? '' : 'disabled'}>Registrar recebimento</button>` : ''}</article>`
 }
 function payableCard(item) {
   const today = new Date(); today.setHours(0,0,0,0)
@@ -1282,6 +1351,229 @@ async function saveReceivable(event) {
   closeReceivableDialog(); await refreshWorkspace()
 }
 function setReceivableMessage(text) { const box = document.querySelector('#receivable-notice'); box.textContent = text; box.dataset.type = 'error'; box.hidden = false }
+function validatePixKey(key, type) {
+  const value = String(key || '').trim()
+  const digits = value.replace(/\D/g, '')
+  if (!value || value.length > 77) return false
+  if (type === 'cpf') return digits.length === 11
+  if (type === 'cnpj') return digits.length === 14
+  if (type === 'email') return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
+  if (type === 'phone') return digits.length >= 10 && digits.length <= 15
+  if (type === 'random') return /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i.test(value) || /^[0-9a-f]{32}$/i.test(value)
+  return false
+}
+async function saveOrganizationPixSettings(event) {
+  event.preventDefault()
+  if (!['owner', 'admin'].includes(state.role)) return setOrganizationPixMessage('Somente proprietários e administradores podem alterar a chave Pix.')
+  if (!state.organizationPixSchemaReady) return setOrganizationPixMessage('Aplique a migration financeira híbrida antes de cadastrar uma chave Pix.')
+  const form = new FormData(event.currentTarget)
+  const pixKey = String(form.get('pix_key') || '').trim()
+  const pixKeyType = String(form.get('pix_key_type') || '')
+  const beneficiaryName = normalizeMerchantText(form.get('pix_beneficiary_name'), 25)
+  if (pixKey && (!validatePixKey(pixKey, pixKeyType) || !beneficiaryName)) {
+    return setOrganizationPixMessage('Confira a chave Pix e informe o nome do recebedor (até 25 caracteres, sem acentos).')
+  }
+  const { error } = await supabase.from('organizations').update({
+    pix_key: pixKey || null,
+    pix_key_type: pixKey ? pixKeyType : null,
+    pix_beneficiary_name: pixKey ? beneficiaryName : null,
+  }).eq('id', state.orgId)
+  if (error) return setOrganizationPixMessage(dbError(error))
+  await refreshWorkspace()
+  message('Dados Pix da organização salvos.', 'success')
+}
+function setOrganizationPixMessage(text) {
+  const notice = document.querySelector('#organization-pix-notice')
+  if (!notice) return message(text)
+  notice.textContent = text
+  notice.dataset.type = 'error'
+  notice.hidden = false
+}
+function openQuickSaleDialog(contactId = '') {
+  if (!['owner', 'admin', 'member'].includes(state.role)) return message('Sua conta não pode registrar recebimentos.')
+  if (!state.financialHybridSchemaReady) return message('Aplique a migration financeira híbrida no Supabase antes de registrar vendas rápidas.')
+  const form = document.querySelector('#quick-sale-form')
+  form.reset()
+  form.elements.contact_id.value = contactId || state.quickSaleContactId || ''
+  state.quickSaleContactId = ''
+  const now = new Date()
+  form.elements.due_date.value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+  document.querySelector('#quick-sale-notice').hidden = true
+  updateQuickSalePaymentFields()
+  updateQuickSaleSplitFields()
+  document.querySelector('#quick-sale-dialog').showModal()
+}
+function closeQuickSaleDialog() { document.querySelector('#quick-sale-dialog')?.close() }
+function updateQuickSalePaymentFields() {
+  const form = document.querySelector('#quick-sale-form')
+  form.elements.received_now.checked = form.elements.payment_method.value === 'cash'
+}
+function updateQuickSaleSplitFields() {
+  const form = document.querySelector('#quick-sale-form')
+  const fields = form.querySelector('.quick-sale-split-fields')
+  const enabled = form.elements.split_type.value !== 'none'
+  fields.hidden = !enabled
+  form.elements.partner_organization_id.disabled = !enabled
+  form.elements.partner_organization_id.required = enabled
+  form.elements.hub_commission_percent.disabled = !enabled
+}
+function pixRecipient(splitType, partnerId) {
+  if (splitType === 'partner_receives') {
+    const partner = state.partners.find((item) => item.organization_id === partnerId)
+    if (!partner) throw new Error('O parceiro selecionado não está disponível.')
+    return {
+      key: partner.pix_key,
+      keyType: partner.pix_key_type,
+      beneficiaryName: partner.pix_beneficiary_name,
+      city: partner.city || 'Garanhuns',
+    }
+  }
+  const organization = state.orgs.find((item) => item.id === state.orgId)
+  return {
+    key: organization?.pix_key,
+    keyType: organization?.pix_key_type,
+    beneficiaryName: organization?.pix_beneficiary_name,
+    city: state.ownPartnerProfile?.city || organization?.city || 'Garanhuns',
+  }
+}
+async function saveQuickSale(event) {
+  event.preventDefault()
+  if (!state.financialHybridSchemaReady) return setQuickSaleMessage('A migration financeira híbrida ainda não está ativa no Supabase.')
+  const form = new FormData(event.currentTarget)
+  const contactId = String(form.get('contact_id') || '')
+  const contact = state.contacts.find((item) => item.id === contactId && !item.anonymized_at)
+  if (!contact) return setQuickSaleMessage('Selecione um contato ativo cadastrado no CRM.')
+  const amount = Number(form.get('amount'))
+  if (!Number.isFinite(amount) || amount <= 0) return setQuickSaleMessage('Informe um valor maior que zero.')
+  const paymentMethod = String(form.get('payment_method') || '')
+  const splitType = String(form.get('split_type') || 'none')
+  const partnerId = String(form.get('partner_organization_id') || '')
+  const commission = Number(form.get('hub_commission_percent'))
+  if (splitType !== 'none' && !state.partners.some((partner) => partner.organization_id === partnerId)) {
+    return setQuickSaleMessage('Selecione um parceiro publicado para o split.')
+  }
+  if (splitType !== 'none' && (!Number.isFinite(commission) || commission < 0 || commission > 100)) {
+    return setQuickSaleMessage('A comissão do O Escritório deve estar entre 0 e 100%.')
+  }
+
+  let pixRecipientDetails = null
+  const receivedNow = form.get('received_now') === 'on'
+  if (paymentMethod === 'pix_native' && !receivedNow) {
+    try {
+      pixRecipientDetails = pixRecipient(splitType, partnerId)
+      generatePixPayload({ ...pixRecipientDetails, amount, txid: 'PREVIA' })
+    } catch (error) {
+      return setQuickSaleMessage(error.message || 'Não foi possível preparar o QR Code Pix.')
+    }
+  }
+
+  const receivable = {
+    organization_id: state.orgId,
+    contact_id: contactId,
+    description: String(form.get('description') || '').trim(),
+    amount,
+    due_date: String(form.get('due_date') || ''),
+    payment_method: paymentMethod,
+    origin_category: String(form.get('origin_category') || 'other'),
+    split_type: splitType,
+    partner_organization_id: splitType === 'none' ? null : partnerId,
+    hub_commission_percent: splitType === 'none' ? 0 : commission,
+    status: 'open',
+    paid_at: null,
+  }
+  const { data, error } = await supabase.from('receivables').insert(receivable).select('id').single()
+  if (error) return setQuickSaleMessage(dbError(error))
+
+  if (receivedNow) {
+    const paidAt = new Date().toISOString()
+    const paid = await supabase.from('receivables').update({ status: 'paid', paid_at: paidAt })
+      .eq('organization_id', state.orgId).eq('id', data.id)
+    if (paid.error) {
+      closeQuickSaleDialog()
+      await refreshWorkspace()
+      message(`A venda foi registrada, mas a baixa não foi concluída: ${dbError(paid.error)}`)
+      return
+    }
+    receivable.status = 'paid'
+    receivable.paid_at = paidAt
+  }
+
+  let pixPayload = ''
+  let pixSaveError = ''
+  if (paymentMethod === 'pix_native' && !receivedNow) {
+    try {
+      pixPayload = generatePixPayload({ ...pixRecipientDetails, amount, txid: data.id })
+      const saved = await supabase.from('receivables').update({ pix_payload: pixPayload })
+        .eq('organization_id', state.orgId).eq('id', data.id)
+      if (saved.error) pixSaveError = dbError(saved.error)
+    } catch (error) {
+      pixSaveError = error.message || 'Não foi possível concluir a geração do Pix.'
+    }
+  }
+
+  closeQuickSaleDialog()
+  await refreshWorkspace()
+  message(receivedNow ? 'Venda registrada e baixa manual realizada.' : 'Cobrança registrada.', 'success')
+  if (pixPayload) {
+    await showPixDialog({ ...receivable, id: data.id, pix_payload: pixPayload, contacts: contact }, pixSaveError)
+  } else if (pixSaveError) {
+    message(`Cobrança salva, mas o Pix não foi concluído: ${pixSaveError}`)
+  }
+}
+function setQuickSaleMessage(text) {
+  const notice = document.querySelector('#quick-sale-notice')
+  notice.textContent = text
+  notice.dataset.type = 'error'
+  notice.hidden = false
+}
+async function showPixDialog(receivable, persistenceError = '') {
+  const contact = receivable.contacts || state.contacts.find((item) => item.id === receivable.contact_id)
+  const name = contact?.company_name || contact?.display_name || 'Contato'
+  const notice = document.querySelector('#pix-charge-notice')
+  notice.textContent = persistenceError ? `O Pix foi gerado nesta tela, mas não pôde ser salvo no histórico: ${persistenceError}` : ''
+  notice.dataset.type = persistenceError ? 'error' : 'info'
+  notice.hidden = !persistenceError
+  document.querySelector('#pix-charge-details').innerHTML = `<div><span>Cliente</span><b>${esc(name)}</b></div><div><span>Valor</span><b>${money(receivable.amount)}</b></div><div><span>Descrição</span><b>${esc(receivable.description)}</b></div>`
+  document.querySelector('#pix-payload').value = receivable.pix_payload
+  document.querySelector('#send-pix-whatsapp').dataset.receivableId = receivable.id
+  document.querySelector('#pix-dialog').showModal()
+  try {
+    await QRCode.toCanvas(document.querySelector('#pix-qr'), receivable.pix_payload, { width: 240, margin: 1, errorCorrectionLevel: 'M' })
+  } catch (error) {
+    closePixDialog()
+    message(`Não foi possível desenhar o QR Code: ${error.message || 'erro na biblioteca QR Code.'}`)
+  }
+}
+function closePixDialog() { document.querySelector('#pix-dialog')?.close() }
+async function copyPixPayload() {
+  const payload = document.querySelector('#pix-payload').value
+  try {
+    await navigator.clipboard.writeText(payload)
+    const notice = document.querySelector('#pix-charge-notice')
+    notice.textContent = 'Pix Copia e Cola copiado.'
+    notice.dataset.type = 'success'
+    notice.hidden = false
+  } catch {
+    const notice = document.querySelector('#pix-charge-notice')
+    notice.textContent = 'Não foi possível copiar automaticamente. Selecione o código e copie manualmente.'
+    notice.dataset.type = 'error'
+    notice.hidden = false
+  }
+}
+function sendPixChargeWhatsApp(event) {
+  const receivable = state.receivables.find((item) => item.id === event.currentTarget.dataset.receivableId)
+  const contact = state.contacts.find((item) => item.id === receivable?.contact_id) || receivable?.contacts
+  const phone = normalizeWhatsAppNumber(contact?.phone)
+  if (!receivable || !phone) {
+    const notice = document.querySelector('#pix-charge-notice')
+    notice.textContent = 'O contato selecionado não tem um telefone válido cadastrado para abrir o WhatsApp.'
+    notice.dataset.type = 'error'
+    notice.hidden = false
+    return
+  }
+  const text = `Olá, ${contact.display_name || 'tudo bem'}! Segue a cobrança de ${money(receivable.amount)} referente a ${receivable.description}.\n\nPix Copia e Cola:\n${document.querySelector('#pix-payload').value}\n\nApós o pagamento, aguarde nossa confirmação.`
+  window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer')
+}
 async function markReceivablePaid(id) {
   const { error } = await supabase.from('receivables').update({ status: 'paid', paid_at: new Date().toISOString() }).eq('organization_id', state.orgId).eq('id', id)
   if (error) return message(dbError(error))
@@ -1439,6 +1731,9 @@ function openPartnerProfileDialog() {
   form.elements.city.value = profile?.city || (profile && state.partnerLocationSchemaReady ? '' : 'Garanhuns')
   form.elements.state.value = profile?.state || (profile && state.partnerLocationSchemaReady ? '' : 'PE')
   form.elements.public_contact.value = profile?.public_contact || ''
+  form.elements.pix_key.value = profile?.pix_key || ''
+  form.elements.pix_key_type.value = profile?.pix_key_type || 'cpf'
+  form.elements.pix_beneficiary_name.value = profile?.pix_beneficiary_name || ''
   form.elements.status.value = profile?.status || 'draft'
   document.querySelector('#partner-profile-notice').hidden = true
   document.querySelector('#partner-profile-dialog').showModal()
@@ -1451,6 +1746,18 @@ async function savePartnerProfile(event) {
   const city = String(form.get('city') || '').trim()
   const stateCode = String(form.get('state') || '').trim().toUpperCase()
   const payload = { public_name: String(form.get('public_name') || '').trim(), summary: String(form.get('summary') || '').trim() || null, categories: splitList(form.get('categories')), service_regions: splitList(form.get('service_regions')), public_contact: String(form.get('public_contact') || '').trim() || null, status: form.get('status') }
+  const pixKey = String(form.get('pix_key') || '').trim()
+  const pixKeyType = String(form.get('pix_key_type') || '')
+  const pixBeneficiaryName = normalizeMerchantText(form.get('pix_beneficiary_name'), 25)
+  if (state.partnerPixSchemaReady) {
+    if (Boolean(pixKey) !== Boolean(pixKeyType && pixKey)) return setPartnerProfileMessage('Informe a chave Pix e o tipo correspondente, ou deixe ambos vazios.')
+    if (pixKey && (!validatePixKey(pixKey, pixKeyType) || !pixBeneficiaryName)) return setPartnerProfileMessage('Confira a chave Pix, o tipo e o nome do recebedor (até 25 caracteres, sem acentos).')
+    Object.assign(payload, {
+      pix_key: pixKey || null,
+      pix_key_type: pixKey ? pixKeyType : null,
+      pix_beneficiary_name: pixKey ? pixBeneficiaryName : null,
+    })
+  }
   const canSaveLocation = state.partnerLocationSchemaReady
   if (canSaveLocation && (city.length < 2 || city.length > 100)) return setPartnerProfileMessage('Informe a cidade da organização (2 a 100 caracteres).')
   if (canSaveLocation && !/^[A-Z]{2}$/.test(stateCode)) return setPartnerProfileMessage('Informe uma UF válida com duas letras.')
@@ -2010,12 +2317,18 @@ async function saveContact(event) {
     contact_consent_at: consent ? new Date().toISOString() : null,
   }
   const { organization_id: _organizationId, ...editableFields } = payload
+  const creatingForQuickSale = state.pendingQuickSaleContact && !state.editingContactId
   const result = state.editingContactId
     ? await supabase.from('contacts').update(editableFields).eq('organization_id', state.orgId).eq('id', state.editingContactId)
-    : await supabase.from('contacts').insert(payload)
+    : await supabase.from('contacts').insert(payload).select('id').single()
   if (result.error) return setContactMessage(dbError(result.error))
+  if (creatingForQuickSale) {
+    state.quickSaleContactId = result.data.id
+    state.pendingQuickSaleContact = false
+  }
   closeContactDialog()
   await refreshWorkspace()
+  if (creatingForQuickSale) openQuickSaleDialog(state.quickSaleContactId)
 }
 function setContactMessage(text) {
   const box = document.querySelector('#contact-notice')
