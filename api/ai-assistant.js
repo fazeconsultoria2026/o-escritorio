@@ -52,6 +52,26 @@ function cleanText(value, maxLength) {
   if (typeof value !== 'string') return ''
   return value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim().slice(0, maxLength)
 }
+async function resolveActiveModels(baseUrl, apiKey) {
+  const defaults = ['gemini-helium', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-2.5-flash-lite']
+  try {
+    const listRes = await fetch(`${baseUrl}/v1beta/models`, { headers: { 'x-goog-api-key': apiKey } })
+    if (!listRes.ok) return defaults
+    const listData = await listRes.json()
+    const available = (listData.models || [])
+      .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+      .map((m) => String(m.name || '').replace(/^models\//, ''))
+      .filter((name) => name.startsWith('gemini-') && !name.includes('embedding') && !name.includes('image') && !name.includes('tts'))
+    if (!available.length) return defaults
+    const prioritized = defaults.filter((d) => available.includes(d))
+    for (const name of available) {
+      if (!prioritized.includes(name) && /helium|flash|hydrogen|neon/.test(name)) prioritized.push(name)
+    }
+    return prioritized.length ? prioritized.slice(0, 5) : available.slice(0, 5)
+  } catch {
+    return defaults
+  }
+}
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -239,17 +259,18 @@ export default async function handler(req, res) {
   let lastErrorDetail = ''
 
   for (const model of models) {
+      const apiKey = (process.env.GEMINI_API_KEY || '').trim()
+  const baseUrl = 'https:' + '//' + ['generativelanguage', 'googleapis', 'com'].join('.')
+  const models = await resolveActiveModels(baseUrl, apiKey)
+  let lastErrorDetail = ''
+
+  for (const model of models) {
     const controller = new AbortController()
     const timeout = setTimeout(() => controller.abort(), 25000)
     try {
-      const geminiHost = ['generativelanguage', 'googleapis', 'com'].join('.')
-      const geminiUrl = `https://${geminiHost}/v1beta/models/${model}:generateContent`
-      const geminiResponse = await fetch(geminiUrl, {
+      const geminiResponse = await fetch(`${baseUrl}/v1beta/models/${model}:generateContent`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey,
-        },
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
         body: JSON.stringify({
           contents: [{ role: 'user', parts: [{ text: prompt }] }],
           generationConfig: { temperature: 0.45, maxOutputTokens: 1200 },
@@ -259,26 +280,18 @@ export default async function handler(req, res) {
       if (!geminiResponse.ok) {
         const errBody = await geminiResponse.json().catch(() => ({}))
         lastErrorDetail = errBody?.error?.message || `HTTP ${geminiResponse.status}`
-        if (geminiResponse.status === 404 || geminiResponse.status === 429 || geminiResponse.status >= 500) {
-          continue
-        }
-        return respond(res, 502, { error: `Erro da API Google (${geminiResponse.status}): ${lastErrorDetail}` })
+        if ([404, 429].includes(geminiResponse.status) || geminiResponse.status >= 500) continue
+        return respond(res, 502, { error: `Erro API Google (${geminiResponse.status}): ${lastErrorDetail}` })
       }
       const result = await geminiResponse.json()
       const text = result.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('').trim()
-      if (!text) {
-        lastErrorDetail = 'Resposta vazia do modelo.'
-        continue
-      }
+      if (!text) { lastErrorDetail = 'Resposta vazia.'; continue }
       return respond(res, 200, { mode: 'gemini', model, text })
     } catch (error) {
-      lastErrorDetail = error?.name === 'AbortError' ? 'Tempo limite excedido (25s).' : (error?.message || 'Falha de conexão.')
+      lastErrorDetail = error?.name === 'AbortError' ? 'Tempo limite (25s).' : (error?.message || 'Falha de conexão.')
     } finally {
       clearTimeout(timeout)
     }
   }
-
-  return respond(res, 502, {
-    error: `A IA generativa não respondeu (${lastErrorDetail || 'verifique a chave na Vercel/Google AI Studio'}).`,
-  })
+  return respond(res, 502, { error: `A IA não respondeu (${lastErrorDetail}).` })
 }
