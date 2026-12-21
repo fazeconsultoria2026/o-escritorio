@@ -195,7 +195,7 @@ function personalizeAiResponse(text, record) {
     'nome do cliente': lead?.name || contact?.display_name || opportunity?.title || '',
     empresa: lead?.company_name || contact?.company_name || lead?.name || contact?.display_name || '',
     segmento: lead ? leadSegmentLabel(lead) : segmentLabel(organization),
-    cidade: lead?.city || opportunity?.details?.event_city || opportunity?.details?.origin_city || opportunity?.details?.destination_city || '',
+    cidade: lead?.city || contact?.city || opportunity?.details?.event_city || opportunity?.details?.origin_city || opportunity?.details?.destination_city || organization?.city || '',
   }
   return formatAiResponse(text, values)
 }

@@ -7,8 +7,15 @@ export const aiActions = [
 ]
 
 export function formatAiResponse(text, values = {}) {
+  const today = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'long' }).format(new Date())
   return String(text || '')
-    .replace(/\[(Nome do Cliente|Empresa|Segmento|Cidade)\]/gi, (_, key) => values[key.toLocaleLowerCase('pt-BR')] || 'a confirmar')
+    .replace(/\[([^\]\r\n]+)\]/g, (placeholder, marker) => {
+      const key = marker.trim().toLocaleLowerCase('pt-BR')
+      if (key === 'data' || key === 'data de emissão') return today
+      if (Object.prototype.hasOwnProperty.call(values, key)) return values[key] || 'a confirmar'
+      if (key.includes('cliente') || key.includes('empresa')) return values.empresa || values['nome do cliente'] || 'a confirmar'
+      return placeholder
+    })
     .replace(/\r\n?/g, '\n')
     .replace(/^[ \t]{0,3}#{1,6}[ \t]*/gm, '')
     .replace(/\*\*/g, '')
