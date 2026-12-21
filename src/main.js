@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import QRCode from 'qrcode'
-import { aiActions, createLocalAiFallback } from './ai-assistant.js'
+import { aiActions, createLocalAiFallback, formatAiResponse } from './ai-assistant.js'
 import './style.css'
 
 const env = import.meta.env
@@ -177,6 +177,27 @@ function segmentLabel(segment, customSegment = '') {
 }
 function leadSegmentLabel(lead) {
   return segmentLabel({ segment: lead.segment, custom_segment: lead.custom_segment })
+}
+function personalizeAiResponse(text, record) {
+  const lead = record?.type === 'lead'
+    ? state.leads.find((item) => item.id === record.id)
+    : null
+  const opportunity = record?.type === 'opportunity'
+    ? state.opportunities.find((item) => item.id === record.id)
+    : null
+  const contact = record?.type === 'contact'
+    ? state.contacts.find((item) => item.id === record.id && !item.anonymized_at)
+    : opportunity
+      ? state.contacts.find((item) => item.id === opportunity.contact_id && !item.anonymized_at) || opportunity.contacts
+      : null
+  const organization = state.orgs.find((item) => item.id === state.orgId)
+  const values = {
+    'nome do cliente': lead?.name || contact?.display_name || opportunity?.title || '',
+    empresa: lead?.company_name || contact?.company_name || lead?.name || contact?.display_name || '',
+    segmento: lead ? leadSegmentLabel(lead) : segmentLabel(organization),
+    cidade: lead?.city || opportunity?.details?.event_city || opportunity?.details?.origin_city || opportunity?.details?.destination_city || '',
+  }
+  return formatAiResponse(text, values)
 }
 
 function renderSetup() {
@@ -2350,7 +2371,8 @@ async function generateAi(action) {
       result = data
     }
     aiAssistant.pendingAction = ''
-    aiAssistant.result = result.text
+    const formattedText = personalizeAiResponse(result.text, record)
+    aiAssistant.result = formattedText
     aiAssistant.mode = result.mode
     aiAssistant.notice = result.message || ''
     aiAssistant.noticeType = result.mode === 'template' ? 'info' : ''
@@ -2358,7 +2380,7 @@ async function generateAi(action) {
       actionLabel: aiActions.find(([key]) => key === action)?.[1] || 'Pergunta livre',
       segmentName: segmentLabel(segment),
       time: new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date()),
-      text: result.text,
+      text: formattedText,
       mode: result.mode,
       record: record ? { type: record.type, id: record.id } : null,
     })

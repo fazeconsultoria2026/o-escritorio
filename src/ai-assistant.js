@@ -6,6 +6,16 @@ export const aiActions = [
   ['partner_match', 'Sugestão de Conexão na Rede de Parceiros'],
 ]
 
+export function formatAiResponse(text, values = {}) {
+  return String(text || '')
+    .replace(/\[(Nome do Cliente|Empresa|Segmento|Cidade)\]/gi, (_, key) => values[key.toLocaleLowerCase('pt-BR')] || 'a confirmar')
+    .replace(/\r\n?/g, '\n')
+    .replace(/^[ \t]{0,3}#{1,6}[ \t]*/gm, '')
+    .replace(/\*\*/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
 export function createLocalAiFallback({ action, segmentName, context = '', question = '', record = {} }) {
   const templates = {
     proposal: `PROPOSTA COMERCIAL · ${segmentName}\n\nOlá! Podemos ajudar sua empresa com uma solução alinhada às necessidades do segmento de ${segmentName.toLowerCase()}.\n\nObjetivo: [descrever o objetivo validado na conversa]\nEscopo inicial: [confirmar serviços e entregáveis]\nBenefícios esperados: [registrar benefícios realistas, sem promessas]\nPróximos passos: entender o cenário, validar o escopo e apresentar as condições comerciais.\n\nConfirme dados, valores, prazos e disponibilidade antes de enviar.`,
