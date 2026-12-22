@@ -1,12 +1,14 @@
 import { createClient } from '@supabase/supabase-js'
 import QRCode from 'qrcode'
-import { aiActions, createLocalAiFallback, formatAiResponse } from './ai-assistant.js'
+import { aiActions, aiAgents, createLocalAiFallback, formatAiResponse } from './ai-assistant.js'
 import { generatePixPayload, normalizeMerchantText } from './pix.js'
 import './style.css'
 
 const env = import.meta.env
 const configured = Boolean(env.VITE_SUPABASE_URL && env.VITE_SUPABASE_PUBLISHABLE_KEY)
 const isPublicLeadRoute = new URLSearchParams(location.search).has('captacao')
+const configuredPortalLeadSlug = String(env.VITE_PUBLIC_LEAD_SLUG || '').trim()
+const publicPortalLeadSlug = /^[0-9a-f]{32}$/.test(configuredPortalLeadSlug) ? configuredPortalLeadSlug : ''
 const supabase = configured
   ? createClient(env.VITE_SUPABASE_URL, env.VITE_SUPABASE_PUBLISHABLE_KEY, isPublicLeadRoute
     ? { auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false } }
@@ -44,6 +46,12 @@ const leadMessageScripts = [
 ]
 const dailyBpoGoals = { lead_created: 10, whatsapp_sent: 15, followup_completed: 5 }
 const pilotGoalDefaults = { new_client_goal: 5, active_partner_goal: 10, monthly_revenue_goal: 10000 }
+const aiNotebookFields = [
+  ['services_pricing', 'Serviços e preços', 'O que a empresa oferece e valores já confirmados.'],
+  ['hours_address', 'Horários e endereço', 'Dias, horários e endereço comercial que podem ser usados nas respostas.'],
+  ['payment_methods', 'Formas de pagamento e convênios', 'Meios aceitos, parcelamento e convênios confirmados.'],
+  ['rules_limits', 'Regras e limites', 'Condições, limites de atendimento e informações que precisam ser confirmadas.'],
+]
 const createOrganizationOptionValue = '__create_organization__'
 const stages = [
   ['lead_received', 'Novos leads'], ['contacted', 'Em contato'], ['qualified', 'Qualificados'],
@@ -89,8 +97,8 @@ const opportunityFieldsBySegment = {
   music: [['performance_type','Formato da apresentação'],['event_date','Data do evento','date'],['event_city','Cidade do evento'],['audience_size','Público estimado'],['event_structure','Estrutura necessária']],
   other: [['need_category','Produto ou serviço solicitado'],['delivery_format','Formato de atendimento'],['target_date','Prazo desejado','date']],
 }
-let state = { session: null, orgs: [], orgId: '', organizationPixSchemaReady: false, financialHybridSchemaReady: false, publicLeadSlug: '', publicLeadSlugSchemaReady: false, dailyLeadActivity: { lead_created: 0, whatsapp_sent: 0, followup_completed: 0 }, dailyLeadActivitySchemaReady: false, pilotMetrics: null, pilotGoals: { ...pilotGoalDefaults }, pilotSchemaReady: false, partnerLocationSchemaReady: false, partnerPixSchemaReady: false, partnerMatchIndex: [], opportunities: [], tasks: [], contacts: [], contactPrivacySchemaReady: false, leads: [], leadsSchemaReady: true, leadFilters: { search: '', segment: '', source: '', temperature: '', status: '' }, receivables: [], payables: [], receivablesSchemaReady: true, payablesSchemaReady: true, members: [], invitationCode: '', services: [], publicServices: [], editingServiceId: '', partners: [], ownPartnerProfile: null, partnerRequests: [], bookableResources: [], reservations: [], reservationSchemaReady: true, spaceCreditPackages: [], spaceCreditClients: [], spaceCreditContacts: [], creditPackageSchemaReady: false, spaceContactBeneficiarySchemaReady: false, role: '', busy: false, editingContactId: '', pendingQuickSaleContact: false, quickSaleContactId: '', activeView: 'overview' }
-let aiAssistant = { selectedRecord: null, result: '', mode: '', history: [], busy: false }
+let state = { session: null, orgs: [], orgId: '', aiNotebook: {}, aiNotebookSchemaReady: false, publicPortalPartners: [], publicPortalPartnersStatus: 'loading', publicDemoSegment: 'services', publicDemoAgent: 'receptionist', organizationPixSchemaReady: false, financialHybridSchemaReady: false, publicLeadSlug: '', publicLeadSlugSchemaReady: false, dailyLeadActivity: { lead_created: 0, whatsapp_sent: 0, followup_completed: 0 }, dailyLeadActivitySchemaReady: false, pilotMetrics: null, pilotGoals: { ...pilotGoalDefaults }, pilotSchemaReady: false, partnerLocationSchemaReady: false, partnerPixSchemaReady: false, partnerMatchIndex: [], opportunities: [], tasks: [], contacts: [], contactPrivacySchemaReady: false, leads: [], leadsSchemaReady: true, leadFilters: { search: '', segment: '', source: '', temperature: '', status: '' }, receivables: [], payables: [], receivablesSchemaReady: true, payablesSchemaReady: true, members: [], invitationCode: '', services: [], publicServices: [], editingServiceId: '', partners: [], ownPartnerProfile: null, partnerRequests: [], bookableResources: [], reservations: [], reservationSchemaReady: true, spaceCreditPackages: [], spaceCreditClients: [], spaceCreditContacts: [], creditPackageSchemaReady: false, spaceContactBeneficiarySchemaReady: false, role: '', busy: false, editingContactId: '', pendingQuickSaleContact: false, quickSaleContactId: '', activeView: 'overview' }
+let aiAssistant = { selectedRecord: null, agent: 'commercial', result: '', mode: '', history: [], busy: false }
 let aiRequestCounter = 0
 
 const workspaceViews = {
@@ -152,10 +160,22 @@ function applyWorkspaceView(view = 'overview', { pushHistory = false, scrollToTo
 }
 
 window.addEventListener('hashchange', () => applyWorkspaceView(workspaceViewFromHash(), { scrollToTop: true }))
-window.addEventListener('popstate', () => applyWorkspaceView(workspaceViewFromHash(), { scrollToTop: true }))
+window.addEventListener('popstate', () => {
+  if (!state.session && !isPublicLeadRoute && location.hash !== '#login' && app.querySelector('.auth-layout')) {
+    returnToPublicPortal()
+    return
+  }
+  applyWorkspaceView(workspaceViewFromHash(), { scrollToTop: true })
+})
 
 function esc(value = '') {
   return String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
+}
+function normalizeAiNotebook(value) {
+  return Object.fromEntries(aiNotebookFields.map(([key]) => [
+    key,
+    typeof value?.[key] === 'string' ? value[key].slice(0, 500) : '',
+  ]))
 }
 function message(text, type = 'error') {
   const box = document.querySelector('#notice')
@@ -205,7 +225,7 @@ function renderSetup() {
   app.innerHTML = `
     <main class="setup-page">
       <section class="setup-card">
-        <div class="brand-mark">oe</div>
+        <img class="setup-logo" src="/logo-o-escritorio.png" alt="O Escritório">
         <p class="eyebrow">GESTÃO CONECTADA · GARANHUNS/PE</p>
         <h1>O Escritório</h1>
         <p class="lead">Uma base de gestão para organizar negócios, clientes e oportunidades em um só lugar.</p>
@@ -222,7 +242,7 @@ function renderPublicLeadCapture(slug) {
   app.innerHTML = `
     <main class="public-capture-page">
       <div class="public-capture-shell">
-        <header class="public-capture-brand"><div class="brand-mark">oe</div><div><b>O Escritório</b><span>GARANHUNS · PERNAMBUCO</span></div></header>
+        <header class="public-capture-brand"><img class="public-capture-logo" src="/logo-o-escritorio.png" alt="O Escritório"><span>GARANHUNS · PERNAMBUCO</span></header>
         <section class="public-capture-card">
           <p class="eyebrow">FALE COM A NOSSA EQUIPE</p>
           <h1>Conte como podemos ajudar seu negócio.</h1>
@@ -263,7 +283,11 @@ async function submitPublicLead(event) {
   const values = new FormData(form)
   const segment = String(values.get('segment') || '')
   const customSegment = String(values.get('custom_segment') || '').trim()
-  const source = String(values.get('source') || '')
+  const source = form.querySelector('select[name="source"]')?.value || String(values.get('source') || '')
+  const requestType = String(values.get('request_type') || '').trim()
+  const need = String(values.get('need') || '').trim()
+  const submittedNeed = requestType ? `${requestType}: ${need}` : need
+  if (!/^[0-9a-f]{32}$/.test(publicCaptureSlug)) return setLeadNotice('public-lead-notice', 'A captação pública não está configurada para esta organização.')
   if (!segments.some(([key]) => key === segment)) return setLeadNotice('public-lead-notice', 'Selecione um segmento válido.')
   if (segment === 'other' && (customSegment.length < 2 || customSegment.length > 80)) return setLeadNotice('public-lead-notice', 'Informe o nome do segmento personalizado (2 a 80 caracteres).')
   if (!publicLeadSources.some(([key]) => key === source)) return setLeadNotice('public-lead-notice', 'Selecione uma origem válida.')
@@ -283,7 +307,7 @@ async function submitPublicLead(event) {
       p_segment: segment,
       p_custom_segment: segment === 'other' ? customSegment : null,
       p_source: source,
-      p_need: String(values.get('need') || '').trim(),
+      p_need: submittedNeed,
       p_consent: true,
     })
     if (error) {
@@ -305,8 +329,8 @@ async function submitPublicLead(event) {
 function renderAuth() {
   app.innerHTML = `
     <main class="auth-layout">
-      <aside class="auth-aside"><div class="brand-mark inverse">oe</div><p class="eyebrow">GARANHUNS · PERNAMBUCO</p><h1>Seu negócio<br>em movimento.</h1><p>Gestão, relacionamento e oportunidades conectados em um ecossistema empresarial.</p><div class="aside-foot">O ESCRITÓRIO <span>·</span> PLATAFORMA DE GESTÃO</div></aside>
-      <section class="auth-main"><div class="auth-form-wrap"><p class="eyebrow">ACESSO À PLATAFORMA</p><h2>Bem-vindo</h2><p class="muted">Entre na sua conta ou crie seu acesso para começar.</p>
+      <aside class="auth-aside"><img class="auth-brand-logo" src="/logo-o-escritorio.png" alt="O Escritório"><p class="eyebrow">GARANHUNS · PERNAMBUCO</p><h1>Seu negócio<br>em movimento.</h1><p>Gestão, relacionamento e oportunidades conectados em um ecossistema empresarial.</p><div class="aside-foot">O ESCRITÓRIO <span>·</span> PLATAFORMA DE GESTÃO</div></aside>
+      <section class="auth-main"><div class="auth-form-wrap"><button type="button" class="portal-back-link" id="back-public-portal">← Voltar ao portal</button><p class="eyebrow">ACESSO À PLATAFORMA</p><h2>Bem-vindo</h2><p class="muted">Entre na sua conta ou crie seu acesso para começar.</p>
         <div id="notice" class="notice" hidden></div>
         <form id="auth-form" class="form-stack"><label>E-mail<input name="email" type="email" autocomplete="email" placeholder="voce@empresa.com" required></label><label>Senha<input name="password" type="password" minlength="8" autocomplete="current-password" placeholder="Mínimo de 8 caracteres" required></label><button class="button primary" type="submit" data-mode="login">Entrar</button><button class="button quiet" type="button" id="signup">Criar uma conta</button><button class="button quiet" type="button" id="password-reset-request">Esqueci minha senha</button></form>
         <p class="tiny muted">Ao criar uma conta, você concorda em usar dados reais somente após a validação do ambiente de desenvolvimento.</p>
@@ -315,12 +339,142 @@ function renderAuth() {
   document.querySelector('#auth-form').addEventListener('submit', authenticate)
   document.querySelector('#signup').addEventListener('click', signup)
   document.querySelector('#password-reset-request').addEventListener('click', requestPasswordReset)
+  document.querySelector('#back-public-portal').addEventListener('click', returnToPublicPortal)
+}
+
+function returnToPublicPortal() {
+  history.replaceState(null, '', `${location.pathname}${location.search}`)
+  renderPublicPortal()
+}
+
+function renderPortalPartnerCards() {
+  if (state.publicPortalPartnersStatus === 'loading') return '<div class="portal-partner-empty">Carregando perfis publicados…</div>'
+  if (state.publicPortalPartnersStatus === 'error') return '<div class="portal-partner-empty">O catálogo público estará disponível após aplicar a migration do Portal Institucional.</div>'
+  if (!state.publicPortalPartners.length) return '<div class="portal-partner-empty">Os perfis publicados da rede aparecerão aqui.</div>'
+  return state.publicPortalPartners.map((partner) => {
+    const areas = [...(partner.categories || []), ...(partner.service_regions || [])]
+    return `<article class="portal-partner-card"><span class="portal-partner-segment">${esc(segmentLabel(partner.segment, partner.custom_segment))}</span><h3>${esc(partner.public_name)}</h3><p>${esc(partner.summary || 'Organização parceira do ecossistema.')}</p>${partner.city ? `<small>${esc(partner.city)}${partner.state ? `/${esc(partner.state)}` : ''}</small>` : ''}${areas.length ? `<div class="portal-partner-tags">${areas.slice(0, 5).map((item) => `<span>${esc(item)}</span>`).join('')}</div>` : ''}</article>`
+  }).join('')
+}
+
+async function loadPublicPortalPartners() {
+  if (!configured) return
+  const { data, error } = await supabase.rpc('get_public_portal_partners')
+  if (error) {
+    state.publicPortalPartnersStatus = 'error'
+  } else {
+    state.publicPortalPartners = data || []
+    state.publicPortalPartnersStatus = 'ready'
+  }
+  const container = document.querySelector('#portal-partner-cards')
+  if (container) container.innerHTML = renderPortalPartnerCards()
+}
+
+function portalDemoPrompts(agent) {
+  const prompts = {
+    receptionist: ['Quais serviços vocês oferecem?', 'Como posso agendar uma conversa?', 'Que informações preciso trazer?'],
+    commercial: ['Como funciona a contratação?', 'Quais informações ajudam a preparar uma proposta?', 'Quero conhecer as opções para minha empresa.'],
+    after_sales: ['Como peço um retorno da equipe?', 'Quero acompanhar meu atendimento.', 'Como posso compartilhar uma sugestão?'],
+  }
+  return prompts[agent] || prompts.receptionist
+}
+
+function updatePortalDemoPrompts() {
+  const container = document.querySelector('#portal-demo-prompts')
+  if (!container) return
+  container.innerHTML = portalDemoPrompts(state.publicDemoAgent)
+    .map((prompt) => `<button type="button" class="portal-prompt" data-prompt="${esc(prompt)}">${esc(prompt)}</button>`)
+    .join('')
+  container.querySelectorAll('.portal-prompt').forEach((button) => {
+    button.addEventListener('click', () => runPortalTestDrive(button.dataset.prompt))
+  })
+}
+
+function runPortalTestDrive(question) {
+  const segment = segmentLabel(state.publicDemoSegment)
+  const agentLabel = aiAgents.find(([key]) => key === state.publicDemoAgent)?.[1] || aiAgents[0][1]
+  const responses = {
+    receptionist: `Olá! Sou a Recepcionista & Pré-Atendimento de demonstração para ${segment}. Posso ajudar a entender sua necessidade e indicar o próximo passo. Para começar: qual serviço ou informação você procura?`,
+    commercial: `Olá! Sou o Consultor Comercial de demonstração para ${segment}. Para sugerir um caminho adequado, quero entender seu objetivo, o prazo desejado e o que é mais importante na escolha. A equipe confirma valores e disponibilidade antes de qualquer proposta.`,
+    after_sales: `Olá! Sou o agente de Pós-Venda / Retorno de demonstração para ${segment}. Quero saber se sua necessidade foi resolvida e como podemos melhorar. Se preferir, posso encaminhar seu pedido de retorno à equipe.`,
+  }
+  const response = document.querySelector('#portal-testdrive-response')
+  response.innerHTML = `<b>${esc(agentLabel)}</b><p>${esc(responses[state.publicDemoAgent] || responses.receptionist)}</p><small>Exemplo local para: “${esc(question)}”</small>`
+}
+
+function setupPublicPortalInteractions() {
+  document.querySelectorAll('.portal-login-action').forEach((button) => {
+    button.addEventListener('click', () => {
+      history.pushState(null, '', `${location.pathname}${location.search}#login`)
+      renderAuth()
+    })
+  })
+  document.querySelector('#portal-agent-select').addEventListener('change', (event) => {
+    state.publicDemoAgent = event.currentTarget.value
+    updatePortalDemoPrompts()
+  })
+  document.querySelector('#portal-segment-select').addEventListener('change', (event) => {
+    state.publicDemoSegment = event.currentTarget.value
+  })
+  document.querySelector('#portal-testdrive-form').addEventListener('submit', (event) => {
+    event.preventDefault()
+    const question = String(new FormData(event.currentTarget).get('question') || '').trim()
+    if (question.length < 5) return
+    runPortalTestDrive(question)
+  })
+  updatePortalDemoPrompts()
+  document.querySelectorAll('[data-request-type]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const form = document.querySelector('#public-lead-form')
+      form.elements.request_type.value = button.dataset.requestType
+      form.querySelector('select[name="source"]').value = button.dataset.requestType === 'Agendamento de visita' ? 'coworking_visit' : 'website_form'
+      const need = form.elements.need
+      if (!need.value) need.value = button.dataset.requestType === 'Agendamento de visita'
+        ? 'Gostaria de agendar um café e conhecer o coworking.'
+        : 'Gostaria de receber informações sobre os planos e serviços.'
+      if (button.tagName === 'BUTTON') form.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    })
+  })
+  document.querySelector('#public-lead-form').elements.segment.addEventListener('change', updatePublicLeadCustomSegmentField)
+  document.querySelector('#public-lead-form').addEventListener('submit', submitPublicLead)
+  if ('IntersectionObserver' in window) {
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (!entry.isIntersecting) return
+        entry.target.classList.add('is-visible')
+        observer.unobserve(entry.target)
+      })
+    }, { threshold: 0.12 })
+    document.querySelectorAll('.portal-reveal').forEach((section) => observer.observe(section))
+  } else {
+    document.querySelectorAll('.portal-reveal').forEach((section) => section.classList.add('is-visible'))
+  }
+}
+
+function renderPublicPortal() {
+  publicCaptureSlug = publicPortalLeadSlug
+  state.publicPortalPartners = []
+  state.publicPortalPartnersStatus = 'loading'
+  app.innerHTML = `
+    <main class="public-portal">
+      <header class="portal-header"><div class="portal-header-inner"><a class="portal-logo" href="#inicio" aria-label="O Escritório, início"><img src="/logo-o-escritorio.png" alt="O Escritório"></a><nav class="portal-navigation" aria-label="Navegação principal"><a href="#ecossistema">Ecossistema</a><a href="#agentes-ia">Agentes IA</a><a href="#espacos">Espaços</a><a href="#planos">Planos</a><a href="#parceiros">Parceiros</a><a href="#contato">Contato</a></nav><button type="button" class="button primary portal-login-action">Entrar no Sistema</button></div></header>
+      <section class="portal-hero" id="inicio"><div class="portal-shell portal-hero-grid"><div class="portal-hero-copy portal-reveal"><p class="portal-kicker"><span></span> GARANHUNS · PERNAMBUCO</p><h1>Seu próximo passo começa <em>em boa companhia.</em></h1><p class="portal-hero-description">Gestão, inteligência artificial, serviços compartilhados e espaço para fazer bons negócios crescerem juntos.</p><div class="portal-seal-list"><span>18 CRMs Segmentados</span><span>BPO Compartilhado</span><span>Coworking & Estúdio Podcast</span><span>Rede de Cooperação</span></div><div class="portal-hero-actions"><a class="button portal-button-gold" href="#agentes-ia">Testar Agente IA Agora</a><a class="button portal-button-light" href="#contato" data-request-type="Agendamento de visita">Agendar Café / Visita</a></div></div><div class="portal-hero-art portal-reveal" aria-label="Ecossistema de gestão e negócios"><div class="portal-art-orbit"></div><article class="portal-art-card portal-art-primary"><span>O ESCRITÓRIO · GARANHUNS/PE</span><b>Negócios conectados.<br>Oportunidades em movimento.</b><small>Gestão · IA · BPO · Espaço</small></article><article class="portal-art-card portal-art-floating portal-art-agents"><span>✦</span><b>Agentes especialistas</b><small>18 segmentos · 3 perfis</small></article><article class="portal-art-card portal-art-floating portal-art-network"><span>◇</span><b>Rede de cooperação</b><small>Uma comunidade que soma</small></article><div class="portal-art-seal">Garanhuns<br><b>PE</b></div></div></div></section>
+      <section class="portal-section portal-ecosystem portal-reveal" id="ecossistema"><div class="portal-shell"><div class="portal-section-heading"><p class="portal-kicker">UM ECOSSISTEMA PARA FAZER ACONTECER</p><h2>Empresa, operação e comunidade na mesma direção.</h2><p>O Escritório conecta ferramentas de gestão, serviços especializados e um espaço físico de trabalho em uma estrutura feita para apoiar cada fase do negócio.</p></div><div class="portal-ecosystem-grid"><article><span>01</span><h3>Gestão que acompanha seu segmento</h3><p>CRM, funil, contatos, tarefas e financeiro reunidos em um só espaço de trabalho.</p></article><article><span>02</span><h3>Operação compartilhada</h3><p>Apoio BPO e uma rede de especialistas para complementar o que sua equipe precisa.</p></article><article><span>03</span><h3>Encontros que viram oportunidades</h3><p>Coworking, cafeteria, salas e estúdio para trabalhar, reunir e criar.</p></article></div></div></section>
+      <section class="portal-section portal-agents-section portal-reveal" id="agentes-ia"><div class="portal-shell"><div class="portal-section-heading"><p class="portal-kicker">FÁBRICA DE AGENTES ESPECIALISTAS · PRONTOS DE FÁBRICA</p><h2>Uma equipe de IA preparada para o seu segmento.</h2><p>Os três perfis nativos ajudam no primeiro atendimento, na conversa comercial e no relacionamento depois da venda. Escolha o segmento e experimente uma demonstração local.</p></div><div class="portal-agent-cards">${aiAgents.map(([key, label, description], index) => `<article class="portal-agent-card"><span class="portal-agent-number">0${index + 1}</span><div class="portal-agent-icon">${['◌', '↗', '↺'][index]}</div><h3>${esc(label)}</h3><p>${esc(description)}</p></article>`).join('')}</div><div class="portal-testdrive"><div class="portal-testdrive-heading"><div><p class="portal-kicker">TEST-DRIVE AO VIVO</p><h3>Converse com um agente de demonstração</h3><p>Esta prévia roda neste navegador, não envia a pergunta para a Google e não salva o que você digitar.</p></div><span class="portal-live-indicator">DEMO LOCAL</span></div><div class="portal-testdrive-controls"><label>Segmento<select id="portal-segment-select">${segments.map(([key, label]) => `<option value="${esc(key)}" ${key === state.publicDemoSegment ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select></label><label>Perfil do agente<select id="portal-agent-select">${aiAgents.map(([key, label]) => `<option value="${key}" ${key === state.publicDemoAgent ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select></label></div><div class="portal-prompt-list" id="portal-demo-prompts"></div><form id="portal-testdrive-form" class="portal-testdrive-form"><label for="portal-testdrive-question">Ou escreva sua pergunta</label><div><input id="portal-testdrive-question" name="question" minlength="5" maxlength="300" required placeholder="Ex.: Como posso agendar uma visita?"><button class="button portal-button-navy" type="submit">Perguntar</button></div></form><div class="portal-testdrive-response" id="portal-testdrive-response" role="status" aria-live="polite"><span>Escolha uma pergunta acima para ver um exemplo de resposta.</span></div></div></div></section>
+      <section class="portal-section portal-spaces portal-reveal" id="espacos"><div class="portal-shell"><div class="portal-section-heading"><p class="portal-kicker">ESTRUTURA FÍSICA · GARANHUNS/PE</p><h2>Espaço para trabalhar, reunir e criar.</h2><p>Uma estrutura acolhedora para sua rotina profissional, seus encontros e suas ideias.</p></div><div class="portal-space-grid"><article class="portal-space-card"><span class="portal-space-icon">☕</span><div><small>UM BOM COMEÇO</small><h3>Cafeteria Aberta</h3><p>Um lugar para uma pausa, uma conversa e novas conexões.</p></div></article><article class="portal-space-card"><span class="portal-space-icon">▦</span><div><small>ENCONTROS PRODUTIVOS</small><h3>Salas de Reunião</h3><p>Ambiente profissional para receber clientes e reunir sua equipe.</p></div></article><article class="portal-space-card"><span class="portal-space-icon">⌂</span><div><small>SUA ROTINA DE TRABALHO</small><h3>Mesas Privativas</h3><p>Um ponto de apoio para manter o foco e avançar no dia.</p></div></article><article class="portal-space-card"><span class="portal-space-icon">♫</span><div><small>IDEIAS EM VOZ ALTA</small><h3>Estúdio de Podcast</h3><p>Estrutura para gravar conversas, conteúdos e projetos autorais.</p></div></article></div><a class="portal-inline-link" href="#contato" data-request-type="Agendamento de visita">Venha conhecer o espaço <span>→</span></a></div></section>
+      <section class="portal-section portal-plans portal-reveal" id="planos"><div class="portal-shell"><div class="portal-section-heading"><p class="portal-kicker">PLANOS & COOPERATIVA DE OPERAÇÕES</p><h2>Comece pelo que precisa. Cresça com a rede.</h2><p>Escolha um ponto de partida; nossa equipe conversa com você para confirmar escopo, disponibilidade e condições.</p></div><div class="portal-plan-grid"><article class="portal-plan-card"><span class="portal-plan-label">COMECE A CONECTAR</span><h3>Plano Start</h3><p class="portal-plan-subtitle">Cafeteria & Rede</p><ul><li>Acesso à comunidade de negócios</li><li>Cafeteria e conexões no coworking</li><li>Entrada na rede de parceiros</li></ul><strong>Sob consulta</strong><button class="button portal-button-light" data-request-type="Solicitação de proposta">Tenho interesse</button></article><article class="portal-plan-card portal-plan-featured"><span class="portal-plan-label">GESTÃO PARA CRESCER</span><h3>Plano Crescimento</h3><p class="portal-plan-subtitle">ERP + IA + Banco de Horas</p><ul><li>Gestão e CRM segmentado</li><li>Agentes de IA por segmento</li><li>Banco de horas para espaços</li></ul><strong>Sob consulta</strong><button class="button portal-button-gold" data-request-type="Solicitação de proposta">Tenho interesse</button></article><article class="portal-plan-card"><span class="portal-plan-label">OPERAÇÃO COMPLETA</span><h3>Plano Full</h3><p class="portal-plan-subtitle">BPO + Estúdio</p><ul><li>Apoio BPO compartilhado</li><li>Estúdio e espaços de trabalho</li><li>Atendimento alinhado à operação</li></ul><strong>Sob consulta</strong><button class="button portal-button-light" data-request-type="Solicitação de proposta">Tenho interesse</button></article></div></div></section>
+      <section class="portal-section portal-partners portal-reveal" id="parceiros"><div class="portal-shell"><div class="portal-section-heading"><p class="portal-kicker">PARCEIROS ATIVOS NO ECOSSISTEMA</p><h2>Boas conexões ampliam possibilidades.</h2><p>Conheça organizações que publicaram seus serviços na rede de cooperação.</p></div><div class="portal-partner-grid" id="portal-partner-cards">${renderPortalPartnerCards()}</div></div></section>
+      <section class="portal-contact portal-reveal" id="contato"><div class="portal-shell portal-contact-grid"><div class="portal-contact-copy"><p class="portal-kicker">VAMOS CONVERSAR?</p><h2>Seu próximo passo merece uma boa conversa.</h2><p>Agende um café, conheça o coworking ou conte o que sua empresa precisa. A equipe retorna pelo WhatsApp informado.</p><div class="portal-contact-promise"><span>✓</span><p><b>Atendimento com contexto.</b><small>Sua solicitação chega à equipe responsável pelo portal.</small></p></div><button type="button" class="button portal-login-action">Já tem acesso? Entrar no Sistema</button></div><section class="portal-contact-form-card"><p class="portal-kicker">VISITA OU PROPOSTA</p><h3>Conte um pouco sobre sua necessidade</h3>${publicPortalLeadSlug ? '' : '<p class="portal-slug-note">O formulário será ativado quando o endereço público da organização principal for configurado no site.</p>'}<div id="public-lead-notice" class="notice" hidden></div><form id="public-lead-form" class="public-capture-form"><label>Tipo de solicitação<select name="request_type"><option value="Agendamento de visita">Agendar visita / café</option><option value="Solicitação de proposta">Solicitar proposta</option></select></label><div class="form-row"><label>Nome completo<input name="name" required minlength="2" maxlength="160" autocomplete="name" placeholder="Seu nome"></label><label>Empresa (opcional)<input name="company_name" maxlength="160" autocomplete="organization" placeholder="Nome da empresa"></label></div><div class="form-row"><label>WhatsApp<input name="phone" type="tel" required maxlength="40" autocomplete="tel" placeholder="(87) 99999-9999"></label><label>E-mail (opcional)<input name="email" type="email" maxlength="254" autocomplete="email" placeholder="voce@empresa.com"></label></div><div class="form-row"><label>Cidade<input name="city" required maxlength="100" value="Garanhuns" autocomplete="address-level2"></label><label>UF<input name="state" required minlength="2" maxlength="2" value="PE" autocomplete="address-level1"></label></div><div class="form-row"><label>Segmento<select name="segment" id="public-lead-segment" required>${segments.map(([key, label]) => `<option value="${esc(key)}">${esc(label)}</option>`).join('')}</select></label><label>Origem<select name="source">${publicLeadSources.map(([key, label]) => `<option value="${esc(key)}">${esc(label)}</option>`).join('')}</select></label></div><label id="public-lead-custom-segment-field" hidden>Qual é o seu segmento?<input name="custom_segment" maxlength="80" placeholder="Descreva o segmento"></label><label>Como podemos ajudar?<textarea name="need" required minlength="5" maxlength="1900" rows="3" placeholder="Descreva brevemente sua necessidade"></textarea></label><label class="public-consent-field"><input name="consent" type="checkbox" required><span>Autorizo O Escritório a usar estes dados para responder a esta solicitação e entrar em contato sobre a necessidade informada.</span></label><button type="submit" class="button primary" ${publicPortalLeadSlug ? '' : 'disabled'}>Enviar solicitação</button></form><div id="public-lead-success" class="public-lead-success" hidden><span>✓</span><h2>Solicitação recebida</h2><p>Obrigado pelo contato. Nossa equipe retornará pelo WhatsApp informado.</p></div></section></div></section>
+      <footer class="portal-footer"><div class="portal-shell"><img src="/logo-o-escritorio.png" alt="O Escritório"><span>GARANHUNS · PERNAMBUCO</span><small>Gestão, relacionamento e oportunidades conectados em um ecossistema empresarial.</small><button type="button" class="button portal-login-action">Entrar no Sistema</button><small>© ${new Date().getFullYear()} O Escritório. Todos os direitos reservados.</small></div></footer>
+    </main>`
+  setupPublicPortalInteractions()
+  void loadPublicPortalPartners()
 }
 
 function renderPasswordRecovery() {
   app.innerHTML = `
     <main class="auth-layout">
-      <aside class="auth-aside"><div class="brand-mark inverse">oe</div><p class="eyebrow">GARANHUNS · PERNAMBUCO</p><h1>Seu negócio<br>em movimento.</h1><p>Gestão, relacionamento e oportunidades conectados em um ecossistema empresarial.</p><div class="aside-foot">O ESCRITÓRIO <span>·</span> PLATAFORMA DE GESTÃO</div></aside>
+      <aside class="auth-aside"><img class="auth-brand-logo" src="/logo-o-escritorio.png" alt="O Escritório"><p class="eyebrow">GARANHUNS · PERNAMBUCO</p><h1>Seu negócio<br>em movimento.</h1><p>Gestão, relacionamento e oportunidades conectados em um ecossistema empresarial.</p><div class="aside-foot">O ESCRITÓRIO <span>·</span> PLATAFORMA DE GESTÃO</div></aside>
       <section class="auth-main"><div class="auth-form-wrap"><p class="eyebrow">RECUPERAÇÃO DE ACESSO</p><h2>Crie uma nova senha</h2><p class="muted">Escolha uma senha com pelo menos 8 caracteres.</p>
         <div id="notice" class="notice" hidden></div>
         <form id="password-recovery-form" class="form-stack"><label>Nova senha<input name="password" type="password" minlength="8" autocomplete="new-password" placeholder="Mínimo de 8 caracteres" required></label><label>Confirme a nova senha<input name="password_confirmation" type="password" minlength="8" autocomplete="new-password" placeholder="Digite a senha novamente" required></label><button class="button primary" type="submit">Salvar nova senha</button></form>
@@ -382,6 +536,16 @@ async function loadOrganizations() {
   state.orgs = (data || []).filter((row) => row.organizations).map((row) => ({ ...row.organizations, role: row.role }))
   if (!state.orgId || !state.orgs.some((org) => org.id === state.orgId)) state.orgId = state.orgs[0]?.id || ''
   state.role = state.orgs.find((org) => org.id === state.orgId)?.role || ''
+  state.aiNotebook = normalizeAiNotebook(null)
+  state.aiNotebookSchemaReady = false
+  if (state.orgId) {
+    const notebook = await supabase.from('organizations').select('ai_company_notebook').eq('id', state.orgId).maybeSingle()
+    if (notebook.error && !['42703', 'PGRST204'].includes(notebook.error.code)) throw notebook.error
+    if (!notebook.error) {
+      state.aiNotebook = normalizeAiNotebook(notebook.data?.ai_company_notebook)
+      state.aiNotebookSchemaReady = true
+    }
+  }
   state.organizationPixSchemaReady = false
   const organizationPix = state.orgId
     ? await supabase.from('organizations').select('pix_key,pix_key_type,pix_beneficiary_name').eq('id', state.orgId).maybeSingle()
@@ -441,7 +605,7 @@ async function copyInvitationCode() {
 }
 
 function renderEmptyOrg() {
-  app.innerHTML = `<main class="empty-layout"><div class="empty-card"><div class="brand-mark">oe</div><p class="eyebrow">PRIMEIRO PASSO</p><h1>Vamos organizar sua empresa.</h1><p class="muted">Crie o espaço da organização que será usado para seus contatos, equipe e oportunidades. Se recebeu um convite, aceite-o abaixo.</p><div id="notice" class="notice" hidden></div><form id="org-form" class="form-stack"><label>Nome da empresa ou atividade<input name="name" required minlength="2" maxlength="120" placeholder="Ex.: Faze Consultoria"></label><label>Segmento<select name="segment" id="org-segment">${segments.map(([key, label]) => `<option value="${key}">${label}</option>`).join('')}</select></label><label id="custom-segment-field" hidden>Nome do novo segmento<input name="custom_segment" maxlength="80" placeholder="Ex.: Fotografia e produção audiovisual"></label><button class="button primary" type="submit">Criar espaço de gestão</button></form><div class="join-invite"><h2>Entrar por convite</h2><p>Use o código recebido da pessoa administradora da organização.</p><form id="accept-invite-form" class="form-stack"><label>Código do convite<input name="invite_id" required placeholder="Cole o código de convite"></label><button class="button outline" type="submit">Aceitar convite</button></form></div><button id="logout" class="link-button">Sair da conta</button></div></main>`
+  app.innerHTML = `<main class="empty-layout"><div class="empty-card"><img class="setup-logo" src="/logo-o-escritorio.png" alt="O Escritório"><p class="eyebrow">PRIMEIRO PASSO</p><h1>Vamos organizar sua empresa.</h1><p class="muted">Crie o espaço da organização que será usado para seus contatos, equipe e oportunidades. Se recebeu um convite, aceite-o abaixo.</p><div id="notice" class="notice" hidden></div><form id="org-form" class="form-stack"><label>Nome da empresa ou atividade<input name="name" required minlength="2" maxlength="120" placeholder="Ex.: Faze Consultoria"></label><label>Segmento<select name="segment" id="org-segment">${segments.map(([key, label]) => `<option value="${key}">${label}</option>`).join('')}</select></label><label id="custom-segment-field" hidden>Nome do novo segmento<input name="custom_segment" maxlength="80" placeholder="Ex.: Fotografia e produção audiovisual"></label><button class="button primary" type="submit">Criar espaço de gestão</button></form><div class="join-invite"><h2>Entrar por convite</h2><p>Use o código recebido da pessoa administradora da organização.</p><form id="accept-invite-form" class="form-stack"><label>Código do convite<input name="invite_id" required placeholder="Cole o código de convite"></label><button class="button outline" type="submit">Aceitar convite</button></form></div><button id="logout" class="link-button">Sair da conta</button></div></main>`
   document.querySelector('#org-segment').addEventListener('change', updateCustomSegmentField)
   document.querySelector('#org-form').addEventListener('submit', createOrganization)
   document.querySelector('#accept-invite-form').addEventListener('submit', acceptOrganizationInvite)
@@ -772,7 +936,7 @@ function renderWorkspace() {
   ].filter((item) => item.count > 0)
   const attentionContent = `<section class="operations-alerts" data-module-view="overview"><div class="panel-heading"><div><h2>Pendências da operação</h2><p>Itens que precisam de acompanhamento</p></div><span>${attentionItems.reduce((sum, item) => sum + item.count, 0)} pendência(s)</span></div>${attentionItems.length ? `<div class="operations-alert-grid">${attentionItems.map((item) => `<article class="operations-alert"><div class="operations-alert-count">${item.count}</div><div class="operations-alert-copy"><b>${esc(item.title)}</b><span>${esc(item.description)}</span></div><button type="button" class="button outline operations-alert-open" data-view="${item.view}">Abrir</button></article>`).join('')}</div>` : '<div class="operations-clear"><span>✓</span><div><b>Nenhuma pendência urgente</b><small>Não há itens vencidos ou aguardando resposta agora.</small></div></div>'}</section>`
   app.innerHTML = `
-    <div class="app-shell"><aside class="sidebar"><div class="side-brand"><div class="brand-mark">oe</div><div><b>O Escritório</b><span>GESTÃO CONECTADA</span></div></div><div class="side-label">ESPAÇO DE TRABALHO</div><label class="org-select-label"><select id="org-select">${organizations}</select></label><nav class="side-nav"><a class="nav-item" data-view="overview" href="#overview"><span>▦</span>Visão geral</a><a class="nav-item" data-view="opportunities" href="#pipeline"><span>◉</span>Oportunidades</a><a class="nav-item" data-view="contacts" href="#contacts"><span>♙</span>Contatos</a><a class="nav-item" data-view="finance" href="#finance"><span>R$</span>Financeiro</a><a class="nav-item" data-view="team" href="#team"><span>♧</span>Equipe</a><a class="nav-item" data-view="partners" href="#partners"><span>◇</span>Rede de parceiros</a><a class="nav-item" data-view="reservations" href="#reservations"><span>▣</span>Espaços e reservas</a></nav><div class="sidebar-bottom"><div class="avatar">${esc((state.session.user.email || 'U')[0].toUpperCase())}</div><div class="user-meta"><b>${esc(state.session.user.email)}</b><span>${esc(state.role)}</span></div><button id="logout" class="icon-button" aria-label="Sair">↗</button></div></aside>
+    <div class="app-shell"><aside class="sidebar"><div class="side-brand"><img class="sidebar-logo" src="/logo-o-escritorio.png" alt="O Escritório"></div><div class="side-label">ESPAÇO DE TRABALHO</div><label class="org-select-label"><select id="org-select">${organizations}</select></label><nav class="side-nav"><a class="nav-item" data-view="overview" href="#overview"><span>▦</span>Visão geral</a><a class="nav-item" data-view="opportunities" href="#pipeline"><span>◉</span>Oportunidades</a><a class="nav-item" data-view="contacts" href="#contacts"><span>♙</span>Contatos</a><a class="nav-item" data-view="finance" href="#finance"><span>R$</span>Financeiro</a><a class="nav-item" data-view="team" href="#team"><span>♧</span>Equipe</a><a class="nav-item" data-view="partners" href="#partners"><span>◇</span>Rede de parceiros</a><a class="nav-item" data-view="reservations" href="#reservations"><span>▣</span>Espaços e reservas</a></nav><div class="sidebar-bottom"><div class="avatar">${esc((state.session.user.email || 'U')[0].toUpperCase())}</div><div class="user-meta"><b>${esc(state.session.user.email)}</b><span>${esc(state.role)}</span></div><button id="logout" class="icon-button" aria-label="Sair">↗</button></div></aside>
     <main class="main-content"><header class="topbar"><span>Início <b>/</b> <span data-page-title>Visão geral</span></span><span class="location">◉ &nbsp; GARANHUNS, PE</span></header><div class="page-content"><div class="page-heading"><div><p class="eyebrow" data-page-eyebrow>PAINEL DE OPERAÇÃO</p><h1 data-page-heading>Bom trabalho, ${esc((state.session.user.email || '').split('@')[0])}.</h1><p class="muted" data-page-description>Acompanhe o movimento de ${esc(org?.display_name || 'sua empresa')}.</p></div><button class="button primary" id="new-opportunity" ${canCreate ? '' : 'disabled'}>＋ &nbsp;Nova oportunidade</button></div>
       <div id="notice" class="notice" hidden></div><section class="metric-grid"><article class="metric-card"><span>Oportunidades abertas</span><strong>${openOpportunities.length}</strong><small>Em andamento no funil</small></article><article class="metric-card"><span>Valor potencial aberto</span><strong>${money(total)}</strong><small>Estimativa das negociações em andamento</small></article><article class="metric-card"><span>Negócios ganhos</span><strong>${wonOpportunities.length}</strong><small>${money(wonTotal)} em valor estimado</small></article><article class="metric-card accent"><span>Acompanhamentos abertos</span><strong>${state.tasks.length}</strong><small>Tarefas pendentes</small></article></section>${gettingStartedContent}${attentionContent}
       <section class="pipeline-panel" id="pipeline"><div class="panel-heading"><div><h2>Funil de oportunidades</h2><p>Etapas adaptadas para ${esc(segmentLabel(org))}; arraste os cartões ou escolha uma etapa</p></div><button class="button outline" id="refresh">Atualizar ↻</button></div><div class="pipeline-board">${grouped}</div></section>
@@ -808,9 +972,6 @@ function renderWorkspace() {
     <dialog id="voucher-dialog" class="voucher-dialog"><section class="voucher-card"><div class="dialog-heading"><div><p class="eyebrow">O ESCRITÓRIO · VOUCHER DE RESERVA</p><h2>Check-in do espaço</h2></div><button type="button" class="icon-button" id="close-voucher" aria-label="Fechar">×</button></div><div id="voucher-details" class="voucher-details"></div><canvas id="voucher-qr" width="220" height="220" aria-label="QR Code para validar o check-in"></canvas><p class="tiny muted">A equipe autorizada pode escanear este QR Code para validar o check-in. O código é válido apenas para esta reserva.</p></section></dialog>
     <dialog id="organization-create-dialog"><form id="organization-create-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">ESPAÇO DE TRABALHO</p><h2>Nova organização</h2></div><button type="button" class="icon-button" id="close-organization-create" aria-label="Fechar">×</button></div><div id="organization-create-notice" class="notice" hidden></div><label>Nome da empresa ou atividade<input name="name" required minlength="2" maxlength="120" placeholder="Ex.: Faze Consultoria"></label><label>Segmento<select name="segment" id="organization-create-segment">${segments.map(([key, label]) => `<option value="${esc(key)}">${esc(label)}</option>`).join('')}</select></label><label id="organization-create-custom-segment-field" hidden>Nome do novo segmento<input name="custom_segment" maxlength="80" placeholder="Ex.: Fotografia e produção audiovisual"></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-organization-create">Cancelar</button><button class="button primary" type="submit">Criar organização</button></div></form></dialog>
     <dialog id="service-dialog"><form id="service-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CATÁLOGO DA ORGANIZAÇÃO</p><h2 id="service-dialog-title">Adicionar serviço</h2></div><button type="button" class="icon-button" id="close-service" aria-label="Fechar">×</button></div><div id="service-notice" class="notice" hidden></div><label>Nome do serviço<input name="name" required maxlength="160" placeholder="Ex.: Consultoria para abertura de empresa"></label><label>Descrição<textarea name="description" rows="4" maxlength="1000" placeholder="Explique o que está incluído e para quem é indicado"></textarea></label><label>Preço inicial (opcional)<input name="price_from" type="number" min="0" step="0.01" placeholder="0,00"></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-service">Cancelar</button><button class="button primary" type="submit">Salvar serviço</button></div></form></dialog>`
-  const serviceRegionsInput = app.querySelector('#partner-profile-form [name="service_regions"]')
-  serviceRegionsInput.placeholder = 'Garanhuns/PE, Recife/PE'
-  serviceRegionsInput.closest('label').insertAdjacentHTML('afterend', '<div class="form-row"><label>Cidade da organização<input name="city" required minlength="2" maxlength="100" value="Garanhuns" placeholder="Garanhuns"></label><label>UF<input name="state" required minlength="2" maxlength="2" value="PE" placeholder="PE"></label></div><p class="tiny muted">A sede é usada no matching local. O padrão é Garanhuns/PE; ajuste para a localização da organização.</p>')
   app.querySelector('.metric-grid').insertAdjacentHTML('afterend', pilotDashboardContent())
   app.querySelector('.own-profile-note').insertAdjacentHTML('afterend', partnerRecommendationPanel())
   app.querySelector('.side-nav').insertAdjacentHTML('beforeend', '<a class="nav-item" data-view="leads" href="#leads"><span>◎</span>Prospecção de Leads</a>')
@@ -2458,14 +2619,22 @@ function aiAssistantPanelContent() {
   const history = aiAssistant.history.length
     ? `<details class="assistant-history"><summary>Histórico nesta sessão · ${aiAssistant.history.length}</summary><ol>${aiAssistant.history.map((item, index) => ({ item, index })).reverse().map(({ item, index }) => `<li><button type="button" class="assistant-history-item" data-index="${index}"><b>${esc(item.actionLabel)}</b><span>${esc(item.segmentName)} · ${esc(item.time)}</span><small>Restaurar resposta</small></button></li>`).join('')}</ol></details>`
     : ''
+  const canEditNotebook = state.aiNotebookSchemaReady && ['owner', 'admin'].includes(state.role)
+  const notebookMessage = !state.aiNotebookSchemaReady
+    ? 'Aplique a migration 20261221223000_institutional_portal_ai_notebook.sql para salvar o caderno.'
+    : canEditNotebook ? 'Estas informações serão usadas como referência; confirme valores e condições antes de responder.' : 'Somente proprietários e administradores podem editar este caderno.'
+  const agentOptions = aiAgents.map(([key, label, description]) => `<button type="button" class="assistant-agent ${aiAssistant.agent === key ? 'selected' : ''}" data-ai-agent="${key}" aria-pressed="${aiAssistant.agent === key}"><b>${esc(label)}</b><span>${esc(description)}</span></button>`).join('')
+  const notebookInputs = aiNotebookFields.map(([key, label, placeholder]) => `<label>${esc(label)}<textarea name="${key}" rows="2" maxlength="500" placeholder="${esc(placeholder)}">${esc(state.aiNotebook[key] || '')}</textarea></label>`).join('')
   return `<section class="assistant-panel" id="assistant">
     <div class="panel-heading"><div><p class="eyebrow">CONSULTOR IA · POR SEGMENTO</p><h2>Consultor IA O Escritório</h2><p>Materiais comerciais e operacionais alinhados a ${esc(segmentLabel(state.orgs.find((item) => item.id === state.orgId)))}.</p></div><span class="assistant-mark" aria-hidden="true">✦</span></div>
     <div class="assistant-content">
+      <section class="assistant-agents"><div><p class="eyebrow">AGENTES PRONTOS DE FÁBRICA</p><h3>Escolha o perfil para esta conversa</h3><p>Os três perfis são orientados pelo segmento da organização selecionada.</p></div><div class="assistant-agent-grid">${agentOptions}</div></section>
+      <section class="assistant-notebook"><div class="assistant-notebook-heading"><div><p class="eyebrow">PERSONALIZAÇÃO DA EMPRESA</p><h3>Caderno da Minha Empresa</h3><p>Preencha o básico uma vez para dar contexto às respostas do Consultor IA.</p></div></div><form id="assistant-notebook-form"><div class="assistant-notebook-grid">${notebookInputs}</div><div class="assistant-notebook-footer"><small>${esc(notebookMessage)} Não inclua dados pessoais, telefones particulares ou documentos.</small><button type="submit" class="button outline" ${canEditNotebook ? '' : 'disabled'}>Salvar caderno</button></div></form></section>
       <div class="assistant-context">
         <label>Usar registro do CRM (opcional)<select id="assistant-record-select"><option value="">Sem registro selecionado</option>${options}</select></label>
         <p id="assistant-selected-record" class="assistant-selected-record">${aiAssistant.selectedRecord ? `Selecionado: ${esc(aiAssistant.selectedRecord.label)}` : 'Os nomes e identificadores do registro selecionado permanecem neste navegador.'}</p>
         <label>Contexto comercial sem dados pessoais ou sigilosos<textarea id="assistant-context" rows="4" maxlength="1200" placeholder="Ex.: precisa organizar o fluxo de atendimento e reduzir atrasos nos retornos.">${esc(aiAssistant.context || '')}</textarea></label>
-        <p class="assistant-privacy-note">Ao usar IA generativa, serão enviados à Google o segmento, o contexto digitado, metadados comerciais mínimos e, se publicados, o nome/localização da organização; na ação de parceiros, também os nomes e serviços já públicos no catálogo. Nomes/IDs de contatos e leads, telefones, e-mails, notas e valores do CRM não são enviados. Não inclua dados pessoais, segredos ou informações confidenciais.</p>
+        <p class="assistant-privacy-note">Ao autorizar a IA generativa, serão enviados à Google o segmento, o contexto digitado, metadados comerciais mínimos e o Caderno da Minha Empresa (serviços/preços, horários/endereço, pagamentos/convênios e regras). Na ação de parceiros, também nomes e serviços já públicos no catálogo. Nomes/IDs de contatos e leads, telefones, e-mails, notas e valores do CRM não são enviados. Não inclua dados pessoais ou informações confidenciais no caderno.</p>
         <label class="assistant-consent"><input id="assistant-privacy-confirm" type="checkbox">Confirmo que o contexto não contém dados pessoais ou confidenciais e autorizo o envio à Google quando a IA generativa estiver configurada.</label>
       </div>
       <div class="assistant-actions"><h3>Ações rápidas</h3><div class="assistant-action-grid">${aiActions.map(([key, label]) => `<button type="button" class="button outline assistant-action" data-ai-action="${key}" ${aiAssistant.busy ? 'disabled' : ''}>${esc(label)}</button>`).join('')}</div></div>
@@ -2514,6 +2683,12 @@ function setupAiAssistantInteractions() {
   panel.querySelectorAll('.assistant-action').forEach((button) => {
     button.addEventListener('click', () => generateAi(button.dataset.aiAction))
   })
+  panel.querySelectorAll('.assistant-agent').forEach((button) => {
+    button.addEventListener('click', () => {
+      aiAssistant.agent = button.dataset.aiAgent
+      updateAiAssistantPanel()
+    })
+  })
   panel.querySelector('#assistant-question-form').addEventListener('submit', (event) => {
     event.preventDefault()
     generateAi('custom')
@@ -2528,6 +2703,7 @@ function setupAiAssistantInteractions() {
   panel.querySelector('#assistant-copy').addEventListener('click', copyAiAssistantResult)
   panel.querySelector('#assistant-whatsapp').addEventListener('click', sendAiAssistantWhatsApp)
   panel.querySelector('#assistant-save-notes').addEventListener('click', saveAiAssistantNotes)
+  panel.querySelector('#assistant-notebook-form').addEventListener('submit', saveAiCompanyNotebook)
   panel.querySelectorAll('.assistant-history-item').forEach((button) => {
     button.addEventListener('click', () => restoreAiAssistantHistory(Number(button.dataset.index)))
   })
@@ -2559,6 +2735,12 @@ function updateAiAssistantPanel() {
   panel.querySelector('#assistant-record-select').disabled = aiAssistant.busy
   panel.querySelector('#assistant-context').disabled = aiAssistant.busy
   panel.querySelector('#assistant-question').disabled = aiAssistant.busy
+  panel.querySelectorAll('.assistant-agent').forEach((button) => {
+    const selected = button.dataset.aiAgent === aiAssistant.agent
+    button.disabled = aiAssistant.busy
+    button.classList.toggle('selected', selected)
+    button.setAttribute('aria-pressed', String(selected))
+  })
   panel.querySelectorAll('.assistant-action, #assistant-question-form button').forEach((button) => { button.disabled = aiAssistant.busy })
   document.querySelectorAll('.ai-generate').forEach((button) => { button.disabled = aiAssistant.busy })
 }
@@ -2576,7 +2758,7 @@ function openAiAssistant(type, id) {
 }
 function resetAiAssistant() {
   aiRequestCounter += 1
-  aiAssistant = { selectedRecord: null, result: '', mode: '', history: [], busy: false, context: '', notice: '' }
+  aiAssistant = { selectedRecord: null, agent: 'commercial', result: '', mode: '', history: [], busy: false, context: '', notice: '' }
 }
 function restoreAiAssistantHistory(index) {
   const item = aiAssistant.history[index]
@@ -2626,6 +2808,7 @@ async function generateAi(action) {
   const payload = {
     organizationId: orgId,
     action,
+    agent: aiAssistant.agent,
     question,
     context: aiAssistant.context,
     consent: document.querySelector('#assistant-privacy-confirm').checked,
@@ -2662,9 +2845,11 @@ async function generateAi(action) {
         mode: 'template',
         text: createLocalAiFallback({
           action,
+          agent: aiAssistant.agent,
           segmentName: segmentLabel(segment),
           context: action === 'custom' ? question : aiAssistant.context,
           record: payload.record,
+          companyNotebook: state.aiNotebook,
         }),
         message: localDevServer
           ? 'Modo de contingência local: a rota serverless não está disponível no Vite. Publique na Vercel e configure GEMINI_API_KEY para ativar a IA generativa.'
@@ -2719,6 +2904,38 @@ async function copyAiAssistantResult() {
     aiAssistant.noticeType = 'error'
   }
   updateAiAssistantPanel()
+}
+async function saveAiCompanyNotebook(event) {
+  event.preventDefault()
+  if (!state.aiNotebookSchemaReady) {
+    aiAssistant.notice = 'A migration do Caderno da Minha Empresa ainda não foi aplicada no Supabase.'
+    aiAssistant.noticeType = 'error'
+    updateAiAssistantPanel()
+    return
+  }
+  if (!['owner', 'admin'].includes(state.role)) {
+    aiAssistant.notice = 'Somente proprietários e administradores podem salvar o caderno da empresa.'
+    aiAssistant.noticeType = 'error'
+    updateAiAssistantPanel()
+    return
+  }
+  const form = new FormData(event.currentTarget)
+  const notebook = normalizeAiNotebook(Object.fromEntries(aiNotebookFields.map(([key]) => [key, String(form.get(key) || '').trim()])))
+  const button = event.currentTarget.querySelector('[type="submit"]')
+  button.disabled = true
+  const { error } = await supabase.from('organizations')
+    .update({ ai_company_notebook: notebook })
+    .eq('id', state.orgId)
+  button.disabled = false
+  if (error) {
+    aiAssistant.notice = dbError(error)
+    aiAssistant.noticeType = 'error'
+    updateAiAssistantPanel()
+    return
+  }
+  state.aiNotebook = notebook
+  await refreshWorkspace()
+  message('Caderno da Minha Empresa salvo.', 'success')
 }
 function sendAiAssistantWhatsApp() {
   const contact = assistantContact()
@@ -3382,11 +3599,12 @@ async function start() {
   if (!configured) return renderSetup()
   const { data: { session } } = await supabase.auth.getSession()
   state.session = session
-  if (session) await loadWorkspace(); else renderAuth()
+  if (session) await loadWorkspace(); else renderPublicPortal()
   supabase.auth.onAuthStateChange((event, sessionValue) => {
     if (event === 'PASSWORD_RECOVERY') return renderPasswordRecovery()
     state.session = sessionValue
-    if (sessionValue) loadWorkspace(); else renderAuth()
+    if (sessionValue) loadWorkspace()
+    else if (!app.querySelector('.public-portal')) returnToPublicPortal()
   })
 }
 

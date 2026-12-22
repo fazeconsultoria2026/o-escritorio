@@ -14,7 +14,7 @@
 
 ## 3. Identidade Visual e Padrão de Interface (UI)
 - Projeto: O Escritório — Plataforma de Gestão ("Seu negócio em movimento — Gestão, relacionamento e oportunidades conectados em um ecossistema empresarial").
-- Paleta de Cores: Verde-escuro institucional (#1B4332 / tons floresta), fundo off-white/creme suave (#F8F9FA / #FAF9F6), detalhes em terracota/laranja queimado (#D97736) e textos em cinza-chumbo de alto contraste.
+- Identidade Visual: usar a logo oficial `public/logo-o-escritorio.png` no portal, acesso, captação pública e menu lateral; também como favicon. Paleta institucional em azul-marinho profundo (#0F1E2E), dourado champagne (#C8A96A), terracota suave (#D97736) e fundo off-white/branco limpo (#FAF9F6), com texto de alto contraste.
 - Idioma da Interface: Todo texto visível ao usuário deve estar em Português (Brasil), com tom profissional, limpo e moderno.
 
 ## 4. Regras de Banco de Dados e Supabase

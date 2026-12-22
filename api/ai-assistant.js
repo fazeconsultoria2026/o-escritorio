@@ -22,6 +22,17 @@ const taskInstructions = {
   partner_match: 'Identifique serviços complementares usando somente o catálogo público listado no contexto. Se não houver opções adequadas, indique consultar a Rede de Parceiros.',
   custom: 'Responda à pergunta do usuário de forma prática, clara e alinhada ao segmento e ao estágio comercial.',
 }
+const agentInstructions = {
+  receptionist: 'Atue como Recepcionista & Pré-Atendimento: acolha, faça triagem com uma pergunta por vez, colete somente informações comerciais necessárias e encaminhe assuntos técnicos à equipe. Não solicite dados pessoais sensíveis.',
+  commercial: 'Atue como Consultor Comercial: investigue objetivo, urgência e critérios de escolha; apresente próximos passos objetivos. Não prometa preço, prazo ou resultado sem confirmação no caderno.',
+  after_sales: 'Atue como Pós-Venda / Retorno: confirme se a necessidade foi resolvida, proponha um próximo passo adequado e respeite a preferência da pessoa sobre novos contatos.',
+}
+const notebookFields = [
+  ['services_pricing', 'Serviços e preços'],
+  ['hours_address', 'Horários e endereço'],
+  ['payment_methods', 'Formas de pagamento e convênios'],
+  ['rules_limits', 'Regras e limites'],
+]
 
 const sensitivePattern = /(?:\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b|\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b|\b\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}\b|\+?\d[\d().\s-]{9,}\d)/i
 const clean = (v, max) => (typeof v === 'string' ? v.replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, max) : '')
@@ -54,12 +65,14 @@ export default async function handler(req, res) {
   const token = (req.headers.authorization || '').match(/^Bearer\s+(.+)$/i)?.[1]
   const orgId = clean(body.organizationId, 60)
   const action = clean(body.action, 40)
+  const agent = clean(body.agent || 'commercial', 40)
   const context = clean(body.context, 1200)
   const question = clean(body.question, 1200)
   const record = body.record && typeof body.record === 'object' ? body.record : {}
 
   if (!token || !orgId) return send(res, 401, { error: 'Entre novamente no sistema.' })
   if (!taskInstructions[action]) return send(res, 400, { error: 'Selecione uma ação válida.' })
+  if (!agentInstructions[agent]) return send(res, 400, { error: 'Selecione um agente válido.' })
   if (action === 'custom' && question.length < 5) return send(res, 400, { error: 'Escreva uma pergunta com pelo menos 5 caracteres.' })
 
   const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL
@@ -83,8 +96,13 @@ export default async function handler(req, res) {
     .maybeSingle()
   if (!member) return send(res, 403, { error: 'Sem acesso a esta organização.' })
 
-  const { data: org } = await supabase.from('organizations').select('segment,custom_segment').eq('id', orgId).maybeSingle()
-  if (!org) return send(res, 503, { error: 'Não foi possível carregar a organização.' })
+  let orgResult = await supabase.from('organizations').select('segment,custom_segment,ai_company_notebook').eq('id', orgId).maybeSingle()
+  if (orgResult.error && ['42703', 'PGRST204'].includes(orgResult.error.code)) {
+    orgResult = await supabase.from('organizations').select('segment,custom_segment').eq('id', orgId).maybeSingle()
+  }
+  if (orgResult.error || !orgResult.data) return send(res, 503, { error: 'Não foi possível carregar a organização.' })
+  const org = orgResult.data
+  const companyNotebook = Object.fromEntries(notebookFields.map(([key]) => [key, clean(org.ai_company_notebook?.[key], 500)]))
 
   const segName = org.segment === 'other' ? (clean(org.custom_segment, 80) || 'Outro segmento') : (segmentNames[org.segment] || 'Serviços e consultoria')
   const stage = [record.stage, record.status, record.temperature, record.source].filter(Boolean).join(' · ')
@@ -93,7 +111,11 @@ export default async function handler(req, res) {
   if (!apiKey) {
     return send(res, 200, {
       mode: 'template',
-      text: createLocalAiFallback({ action, segmentName: segName, context: action === 'custom' ? question : context, record: { stage } }),
+      text: createLocalAiFallback({
+        action, agent, segmentName: segName,
+        context: action === 'custom' ? question : context,
+        record: { stage }, companyNotebook,
+      }),
       message: 'Modo de contingência: configure GEMINI_API_KEY na Vercel.',
     })
   }
@@ -101,6 +123,13 @@ export default async function handler(req, res) {
   if (body.consent !== true) return send(res, 428, { error: 'Marque a caixa de confirmação LGPD antes de enviar.' })
   const userText = action === 'custom' ? question : context
   if (sensitivePattern.test(userText)) return send(res, 422, { error: 'Remova e-mail, telefone ou CPF/CNPJ do texto antes de enviar à IA.' })
+  const notebookText = notebookFields
+    .map(([key, label]) => companyNotebook[key] ? `${label}: ${companyNotebook[key]}` : '')
+    .filter(Boolean)
+    .join('\n')
+  if (sensitivePattern.test(notebookText)) {
+    return send(res, 422, { error: 'Remova telefones, e-mails ou documentos do Caderno da Minha Empresa antes de usar a IA generativa.' })
+  }
 
   let partnersInfo = ''
   if (action === 'partner_match') {
@@ -111,8 +140,10 @@ export default async function handler(req, res) {
   const prompt = [
     'Você é o Consultor IA interno do ERP O Escritório. Responda em português do Brasil, de forma prática, profissional e objetiva.',
     `Segmento da empresa: ${segName}.`,
+    agentInstructions[agent],
     stage ? `Dados do registro no CRM: ${stage}.` : '',
     taskInstructions[action],
+    notebookText ? `Caderno da Minha Empresa (referência fornecida pela organização):\n${notebookText}` : '',
     partnersInfo ? `Parceiros publicados na rede:\n${partnersInfo}` : '',
     userText ? `Contexto informado: ${userText}` : '',
     'Não invente preços, prazos ou dados pessoais. Recomende revisão humana antes de enviar ao cliente.',
