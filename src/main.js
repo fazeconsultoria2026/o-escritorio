@@ -7,8 +7,6 @@ import './style.css'
 const env = import.meta.env
 const configured = Boolean(env.VITE_SUPABASE_URL && env.VITE_SUPABASE_PUBLISHABLE_KEY)
 const isPublicLeadRoute = new URLSearchParams(location.search).has('captacao')
-const configuredPortalLeadSlug = String(env.VITE_PUBLIC_LEAD_SLUG || '').trim()
-const publicPortalLeadSlug = /^[0-9a-f]{32}$/.test(configuredPortalLeadSlug) ? configuredPortalLeadSlug : ''
 const supabase = configured
   ? createClient(env.VITE_SUPABASE_URL, env.VITE_SUPABASE_PUBLISHABLE_KEY, isPublicLeadRoute
     ? { auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false } }
@@ -16,6 +14,7 @@ const supabase = configured
   : null
 const app = document.querySelector('#app')
 let publicCaptureSlug = ''
+let publicPortalLeadSlug = ''
 const segments = [
   ['services', 'Serviços e consultoria'], ['clinic', 'Clínica'], ['legal', 'Advocacia'],
   ['accounting', 'Contabilidade'], ['retail', 'Comércio'], ['solar', 'Energia solar'],
@@ -370,6 +369,26 @@ async function loadPublicPortalPartners() {
   if (container) container.innerHTML = renderPortalPartnerCards()
 }
 
+async function loadPublicPortalLeadSlug() {
+  const note = document.querySelector('.portal-slug-note')
+  const submitButton = document.querySelector('#public-lead-form [type="submit"]')
+  if (!configured || !note || !submitButton) return
+  note.textContent = 'Carregando a organização responsável pela captação...'
+  const { data, error } = await supabase.rpc('get_public_portal_lead_slug')
+  if (error) {
+    note.textContent = 'O formulário estará disponível após aplicar as migrations de captação pública e do portal no Supabase.'
+    return
+  }
+  if (typeof data !== 'string' || !/^[0-9a-f]{32}$/.test(data)) {
+    note.textContent = 'Não foi encontrada uma organização principal chamada “O Escritório” para receber as solicitações.'
+    return
+  }
+  publicPortalLeadSlug = data
+  publicCaptureSlug = data
+  note.hidden = true
+  submitButton.disabled = false
+}
+
 function portalDemoPrompts(agent) {
   const prompts = {
     receptionist: ['Quais serviços vocês oferecem?', 'Como posso agendar uma conversa?', 'Que informações preciso trazer?'],
@@ -452,7 +471,8 @@ function setupPublicPortalInteractions() {
 }
 
 function renderPublicPortal() {
-  publicCaptureSlug = publicPortalLeadSlug
+  publicPortalLeadSlug = ''
+  publicCaptureSlug = ''
   state.publicPortalPartners = []
   state.publicPortalPartnersStatus = 'loading'
   app.innerHTML = `
@@ -468,6 +488,7 @@ function renderPublicPortal() {
       <footer class="portal-footer"><div class="portal-shell"><img src="/logo-o-escritorio.png" alt="O Escritório"><span>GARANHUNS · PERNAMBUCO</span><small>Gestão, relacionamento e oportunidades conectados em um ecossistema empresarial.</small><button type="button" class="button portal-login-action">Entrar no Sistema</button><small>© ${new Date().getFullYear()} O Escritório. Todos os direitos reservados.</small></div></footer>
     </main>`
   setupPublicPortalInteractions()
+  void loadPublicPortalLeadSlug()
   void loadPublicPortalPartners()
 }
 
@@ -1124,7 +1145,7 @@ function setupWorkspaceViews() {
     opportunities: ['.pipeline-panel'],
     leads: ['.leads-panel'],
     contacts: ['.contacts-panel'],
-    finance: ['.receivables-panel', '.payables-panel'],
+    finance: ['.receivables-panel', '.payables-panel', '.finance-settings-panel', '.payment-provider-panel'],
     team: ['.team-panel'],
     partners: ['.partners-panel'],
     reservations: ['.reservations-panel'],
@@ -1443,13 +1464,13 @@ function partnerCard(partner, canRequest) {
 function organizationPixSettingsContent(organization) {
   const canEdit = ['owner', 'admin'].includes(state.role)
   const disabled = !state.organizationPixSchemaReady || !canEdit
-  return `<section class="finance-settings-panel">
+  return `<section class="finance-settings-panel" data-module-view="finance">
     <div class="panel-heading"><div><h2>Chave Pix do O Escritório</h2><p>Usada para gerar cobranças QR e Copia e Cola. Não há confirmação automática de pagamento.</p></div></div>
     ${state.organizationPixSchemaReady ? `<form id="organization-pix-form" class="organization-pix-form"><div class="form-row"><label>Tipo da chave<select name="pix_key_type" ${disabled ? 'disabled' : ''}><option value="cpf" ${organization?.pix_key_type === 'cpf' ? 'selected' : ''}>CPF</option><option value="cnpj" ${organization?.pix_key_type === 'cnpj' ? 'selected' : ''}>CNPJ</option><option value="email" ${organization?.pix_key_type === 'email' ? 'selected' : ''}>E-mail</option><option value="phone" ${organization?.pix_key_type === 'phone' ? 'selected' : ''}>Telefone</option><option value="random" ${organization?.pix_key_type === 'random' ? 'selected' : ''}>Aleatória</option></select></label><label>Chave Pix<input name="pix_key" maxlength="77" value="${esc(organization?.pix_key || '')}" placeholder="Informe a chave da organização" ${disabled ? 'disabled' : ''}></label></div><div class="form-row"><label>Nome do recebedor<input name="pix_beneficiary_name" maxlength="25" value="${esc(organization?.pix_beneficiary_name || '')}" placeholder="Nome sem acentos (até 25 caracteres)" ${disabled ? 'disabled' : ''}></label><span class="pix-settings-note">O nome será convertido para letras sem acentos no padrão BR Code.</span></div><div id="organization-pix-notice" class="notice" hidden></div><button type="submit" class="button outline" ${disabled ? 'disabled' : ''}>Salvar dados Pix</button>${!canEdit ? '<p class="tiny muted">Somente proprietários e administradores podem alterar a chave Pix.</p>' : ''}</form>` : '<div class="reservation-setup"><b>Cadastro Pix aguardando ativação</b><p>Aplique a migration financeira híbrida para configurar a chave Pix desta organização.</p></div>'}
   </section>`
 }
 function paymentProviderStatusContent() {
-  return `<section class="payment-provider-panel"><div class="panel-heading"><div><h2>Conectores de pagamento</h2><p>Provedores ainda não processam cobranças nem movimentam valores.</p></div></div><div class="payment-provider-list">${[['Asaas','asaas'],['Mercado Pago','mercadopago'],['Efí Bank','efi']].map(([label, provider]) => `<article><b>${label}</b><span>Pronto para ativação via API</span><small>Conector disponível somente após configuração e validação comercial.</small></article>`).join('')}</div></section>`
+  return `<section class="payment-provider-panel" data-module-view="finance"><div class="panel-heading"><div><h2>Conectores de pagamento</h2><p>Provedores ainda não processam cobranças nem movimentam valores.</p></div></div><div class="payment-provider-list">${[['Asaas','asaas'],['Mercado Pago','mercadopago'],['Efí Bank','efi']].map(([label, provider]) => `<article><b>${label}</b><span>Pronto para ativação via API</span><small>Conector disponível somente após configuração e validação comercial.</small></article>`).join('')}</div></section>`
 }
 function receivableCard(item) {
   const contact = item.contacts?.company_name || item.contacts?.display_name || item.opportunities?.title || 'Sem contato vinculado'
