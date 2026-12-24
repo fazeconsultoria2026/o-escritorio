@@ -12,7 +12,7 @@ as $$
     else null
   end
   from public.organizations as organization
-  where lower(btrim(organization.display_name)) = lower('O Escritório');
+where lower(btrim(organization.display_name)) in (lower('O Escritório'), lower('FAZE Consultoria'))
 $$;
 
 revoke all on function public.get_public_portal_lead_slug() from public, anon, authenticated;

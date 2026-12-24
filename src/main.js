@@ -470,6 +470,140 @@ function setupPublicPortalInteractions() {
   }
 }
 
+const portalSpaceCategories = [
+  ['all', 'Todos os Espaços'],
+  ['coworking', 'Mesas & Coworking'],
+  ['meeting', 'Salas de Reunião'],
+  ['podcast', 'Estúdio de Podcast'],
+  ['cafe', 'Cafeteria & Networking'],
+]
+const portalSpaceCards = [
+  {
+    category: 'coworking',
+    title: 'Mesas & Coworking',
+    eyebrow: 'FOCO E CONEXÕES',
+    description: 'Um ponto de apoio para trabalhar com conforto e trocar ideias ao longo do dia.',
+    details: 'Estações compartilhadas · disponibilidade sob consulta',
+    photo: 'photo-1497366754035-f200968a6e72',
+    alt: 'Ambiente moderno de coworking com mesas compartilhadas',
+    fallback: 'Mesas para trabalhar, ideias para circular',
+  },
+  {
+    category: 'meeting',
+    title: 'Salas de Reunião',
+    eyebrow: 'ENCONTROS PRODUTIVOS',
+    description: 'Receba clientes e reúna sua equipe em um ambiente profissional.',
+    details: 'Capacidade e recursos disponíveis sob consulta',
+    photo: 'photo-1524758631624-e2822e304c36',
+    alt: 'Sala de reunião iluminada e preparada para uma conversa de equipe',
+    fallback: 'Um lugar para boas conversas',
+  },
+  {
+    category: 'podcast',
+    title: 'Estúdio de Podcast',
+    eyebrow: 'IDEIAS EM VOZ ALTA',
+    description: 'Grave conversas, conteúdos e projetos autorais em um espaço dedicado.',
+    details: 'Agenda, equipamentos e apoio sob consulta',
+    photo: 'photo-1590602847861-f357a9332bbc',
+    alt: 'Microfone profissional em um estúdio de podcast',
+    fallback: 'Seu próximo episódio começa aqui',
+  },
+  {
+    category: 'cafe',
+    title: 'Cafeteria & Networking',
+    eyebrow: 'CAFÉ E COMUNIDADE',
+    description: 'Uma pausa acolhedora para conversar, conhecer pessoas e fazer conexões.',
+    details: 'Aberta ao público · consulte horários',
+    photo: 'photo-1554118811-1e0d58224f24',
+    alt: 'Cafeteria aconchegante com mesas para conversar',
+    fallback: 'Café passado, conversa boa',
+  },
+]
+const portalAgentPortraits = [
+  {
+    photo: 'photo-1544005313-94ddf0286df2',
+    alt: 'Retrato profissional representando a recepção e o pré-atendimento',
+    fallback: 'R',
+  },
+  {
+    photo: 'photo-1500648767791-00dcc994a43e',
+    alt: 'Retrato profissional representando a consultoria comercial',
+    fallback: 'C',
+  },
+  {
+    photo: 'photo-1534528741775-53994a69daeb',
+    alt: 'Retrato profissional representando o relacionamento pós-venda',
+    fallback: 'P',
+  },
+]
+function unsplashPhoto(photo, width, height) {
+  return `https://images.unsplash.com/${photo}?auto=format&fit=crop&w=${width}&h=${height}&q=82`
+}
+function setupPortalPhotography() {
+  const heroCopy = document.querySelector('.portal-hero-copy')
+  if (heroCopy) {
+    heroCopy.insertAdjacentHTML('afterbegin', '<img class="portal-hero-logo" src="/logo-o-escritorio.png" alt="O Escritório">')
+    document.querySelector('.portal-hero-actions')?.insertAdjacentHTML('beforeend', '<button type="button" class="button portal-button-light portal-login-action">Entrar no Sistema</button>')
+  }
+
+  const agents = document.querySelectorAll('.portal-agent-card')
+  agents.forEach((card, index) => {
+    const portrait = portalAgentPortraits[index]
+    if (!portrait) return
+    card.insertAdjacentHTML('afterbegin', `<div class="portal-agent-photo"><img src="${unsplashPhoto(portrait.photo, 180, 180)}" alt="${esc(portrait.alt)}" loading="lazy"><span aria-hidden="true">${portrait.fallback}</span></div>`)
+  })
+
+  const spaceGrid = document.querySelector('.portal-space-grid')
+  if (spaceGrid) {
+    spaceGrid.innerHTML = portalSpaceCards.map((space) => `<article class="portal-space-photo-card" data-space-category="${space.category}"><div class="portal-photo-frame"><img src="${unsplashPhoto(space.photo, 900, 600)}" alt="${esc(space.alt)}" loading="lazy"><span class="portal-photo-fallback">${esc(space.fallback)}</span></div><div class="portal-space-photo-copy"><small>${esc(space.eyebrow)}</small><h3>${esc(space.title)}</h3><p>${esc(space.description)}</p><span class="portal-space-details">${esc(space.details)}</span><button type="button" class="button outline" data-request-type="Agendamento de visita">Reservar / Conhecer</button></div></article>`).join('')
+    spaceGrid.insertAdjacentHTML('beforebegin', `<div class="portal-space-filters" role="group" aria-label="Filtrar espaços">${portalSpaceCategories.map(([key, label], index) => `<button type="button" class="portal-space-filter ${index === 0 ? 'active' : ''}" data-space-filter="${key}" aria-pressed="${index === 0}">${label}</button>`).join('')}</div>`)
+    document.querySelectorAll('.portal-space-filter').forEach((button) => {
+      button.addEventListener('click', () => {
+        const filter = button.dataset.spaceFilter
+        document.querySelectorAll('.portal-space-filter').forEach((item) => {
+          const active = item === button
+          item.classList.toggle('active', active)
+          item.setAttribute('aria-pressed', String(active))
+        })
+        document.querySelectorAll('.portal-space-photo-card').forEach((card) => {
+          card.hidden = filter !== 'all' && card.dataset.spaceCategory !== filter
+        })
+      })
+    })
+  }
+
+  const spaceSection = document.querySelector('#espacos')
+  if (spaceSection) {
+    spaceSection.insertAdjacentHTML('afterend', `
+      <section class="portal-section portal-gallery portal-reveal" id="espacos-galeria">
+        <div class="portal-shell">
+          <div class="portal-section-heading"><p class="portal-kicker">UM ESPAÇO PARA CADA MOMENTO</p><h2>Escolha o espaço ideal para sua rotina.</h2><p>Um ambiente acolhedor para produzir, encontrar pessoas e dar forma às suas ideias.</p></div>
+          <div class="portal-gallery-grid">
+            <figure class="portal-gallery-photo portal-gallery-featured"><div class="portal-photo-frame"><img src="${unsplashPhoto('photo-1521737711867-e3b97375f902', 1100, 1000)}" alt="Equipe colaborando em torno de uma mesa de trabalho" loading="lazy"><span class="portal-photo-fallback">Ideias que crescem melhor em conjunto</span></div><figcaption><small>TRABALHO EM COMUNIDADE</small><b>Um lugar para fazer acontecer.</b></figcaption></figure>
+            <figure class="portal-gallery-photo"><div class="portal-photo-frame"><img src="${unsplashPhoto('photo-1497366216548-37526070297c', 700, 520)}" alt="Espaço de trabalho organizado e iluminado" loading="lazy"><span class="portal-photo-fallback">Um ambiente pronto para receber você</span></div><figcaption><small>ROTINA COM FOCO</small></figcaption></figure>
+            <figure class="portal-gallery-photo"><div class="portal-photo-frame"><img src="${unsplashPhoto('photo-1517248135467-4c7edcad34c4', 700, 520)}" alt="Cafeteria preparada para conversas e encontros" loading="lazy"><span class="portal-photo-fallback">Café e boas conversas</span></div><figcaption><small>CAFÉ E NETWORKING</small></figcaption></figure>
+            <figure class="portal-gallery-photo"><div class="portal-photo-frame"><img src="${unsplashPhoto('photo-1598488035139-bdbb2231ce04', 700, 520)}" alt="Microfone e equipamentos em estúdio de gravação" loading="lazy"><span class="portal-photo-fallback">Conteúdo com voz própria</span></div><figcaption><small>ESTÚDIO DE PODCAST</small></figcaption></figure>
+            <figure class="portal-gallery-photo"><div class="portal-photo-frame"><img src="${unsplashPhoto('photo-1556761175-b413da4baf72', 700, 520)}" alt="Equipe reunida para planejar um projeto" loading="lazy"><span class="portal-photo-fallback">Encontros que aproximam</span></div><figcaption><small>REUNIÕES DE EQUIPE</small></figcaption></figure>
+          </div>
+        </div>
+      </section>
+      <section class="portal-section portal-testimonials portal-reveal" aria-labelledby="portal-testimonials-title">
+        <div class="portal-shell">
+          <div class="portal-section-heading"><p class="portal-kicker">COOPERATIVA DE OPERAÇÕES</p><h2 id="portal-testimonials-title">Quando as conexões fazem parte da rotina.</h2><p>Exemplos ilustrativos de como ERP, BPO e espaço físico podem trabalhar juntos. Depoimentos reais serão publicados com autorização.</p></div>
+          <div class="portal-testimonial-grid">
+            <article><span>01 · GESTÃO CONECTADA</span><blockquote>O ERP organiza contatos e próximos passos para a equipe acompanhar cada oportunidade com mais clareza.</blockquote><small>Exemplo ilustrativo · ERP + CRM</small></article>
+            <article><span>02 · OPERAÇÃO COMPARTILHADA</span><blockquote>O apoio BPO pode ajudar a manter a rotina comercial e administrativa em movimento.</blockquote><small>Exemplo ilustrativo · BPO</small></article>
+            <article><span>03 · ESPAÇO E COMUNIDADE</span><blockquote>Uma mesa, uma sala ou um café podem aproximar pessoas e abrir espaço para novas conversas.</blockquote><small>Exemplo ilustrativo · Coworking</small></article>
+          </div>
+        </div>
+      </section>`)
+  }
+
+  document.querySelectorAll('.portal-photo-frame img, .portal-agent-photo img').forEach((image) => {
+    image.addEventListener('error', () => image.closest('.portal-photo-frame, .portal-agent-photo')?.classList.add('is-fallback'), { once: true })
+  })
+}
+
 function renderPublicPortal() {
   publicPortalLeadSlug = ''
   publicCaptureSlug = ''
@@ -487,6 +621,7 @@ function renderPublicPortal() {
       <section class="portal-contact portal-reveal" id="contato"><div class="portal-shell portal-contact-grid"><div class="portal-contact-copy"><p class="portal-kicker">VAMOS CONVERSAR?</p><h2>Seu próximo passo merece uma boa conversa.</h2><p>Agende um café, conheça o coworking ou conte o que sua empresa precisa. A equipe retorna pelo WhatsApp informado.</p><div class="portal-contact-promise"><span>✓</span><p><b>Atendimento com contexto.</b><small>Sua solicitação chega à equipe responsável pelo portal.</small></p></div><button type="button" class="button portal-login-action">Já tem acesso? Entrar no Sistema</button></div><section class="portal-contact-form-card"><p class="portal-kicker">VISITA OU PROPOSTA</p><h3>Conte um pouco sobre sua necessidade</h3>${publicPortalLeadSlug ? '' : '<p class="portal-slug-note">O formulário será ativado quando o endereço público da organização principal for configurado no site.</p>'}<div id="public-lead-notice" class="notice" hidden></div><form id="public-lead-form" class="public-capture-form"><label>Tipo de solicitação<select name="request_type"><option value="Agendamento de visita">Agendar visita / café</option><option value="Solicitação de proposta">Solicitar proposta</option></select></label><div class="form-row"><label>Nome completo<input name="name" required minlength="2" maxlength="160" autocomplete="name" placeholder="Seu nome"></label><label>Empresa (opcional)<input name="company_name" maxlength="160" autocomplete="organization" placeholder="Nome da empresa"></label></div><div class="form-row"><label>WhatsApp<input name="phone" type="tel" required maxlength="40" autocomplete="tel" placeholder="(87) 99999-9999"></label><label>E-mail (opcional)<input name="email" type="email" maxlength="254" autocomplete="email" placeholder="voce@empresa.com"></label></div><div class="form-row"><label>Cidade<input name="city" required maxlength="100" value="Garanhuns" autocomplete="address-level2"></label><label>UF<input name="state" required minlength="2" maxlength="2" value="PE" autocomplete="address-level1"></label></div><div class="form-row"><label>Segmento<select name="segment" id="public-lead-segment" required>${segments.map(([key, label]) => `<option value="${esc(key)}">${esc(label)}</option>`).join('')}</select></label><label>Origem<select name="source">${publicLeadSources.map(([key, label]) => `<option value="${esc(key)}">${esc(label)}</option>`).join('')}</select></label></div><label id="public-lead-custom-segment-field" hidden>Qual é o seu segmento?<input name="custom_segment" maxlength="80" placeholder="Descreva o segmento"></label><label>Como podemos ajudar?<textarea name="need" required minlength="5" maxlength="1900" rows="3" placeholder="Descreva brevemente sua necessidade"></textarea></label><label class="public-consent-field"><input name="consent" type="checkbox" required><span>Autorizo O Escritório a usar estes dados para responder a esta solicitação e entrar em contato sobre a necessidade informada.</span></label><button type="submit" class="button primary" ${publicPortalLeadSlug ? '' : 'disabled'}>Enviar solicitação</button></form><div id="public-lead-success" class="public-lead-success" hidden><span>✓</span><h2>Solicitação recebida</h2><p>Obrigado pelo contato. Nossa equipe retornará pelo WhatsApp informado.</p></div></section></div></section>
       <footer class="portal-footer"><div class="portal-shell"><img src="/logo-o-escritorio.png" alt="O Escritório"><span>GARANHUNS · PERNAMBUCO</span><small>Gestão, relacionamento e oportunidades conectados em um ecossistema empresarial.</small><button type="button" class="button portal-login-action">Entrar no Sistema</button><small>© ${new Date().getFullYear()} O Escritório. Todos os direitos reservados.</small></div></footer>
     </main>`
+  setupPortalPhotography()
   setupPublicPortalInteractions()
   void loadPublicPortalLeadSlug()
   void loadPublicPortalPartners()
