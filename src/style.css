@@ -242,6 +242,60 @@ body{background:#faf9f6;color:#0f1e2e}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.portal-reveal{opacity:1;transform:none;transition:none}.portal-ecosystem-grid article,.portal-agent-card,.portal-space-card,.portal-plan-card,.portal-partner-card,.portal-button-gold,.portal-inline-link span{transition:none}}
 
 .portal-hero{background-color:#0f1e2e;background-image:linear-gradient(90deg,rgba(15,30,46,.92) 0%,rgba(15,30,46,.86) 54%,rgba(15,30,46,.72) 100%),url("https://images.unsplash.com/photo-1521737711867-e3b97375f902?auto=format&fit=crop&w=2200&q=88");background-position:center;background-size:cover}
+
+.public-agent-chat{margin:0 0 26px;padding:18px;border:1px solid #e8e3d5;border-radius:13px;background:linear-gradient(145deg,#fbfaf6,#fff)}
+.public-agent-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:15px}
+.public-agent-heading h2{margin:0;color:#0f1e2e;font:700 18px/1.3 Manrope,sans-serif}
+.public-agent-heading p:not(.eyebrow){max-width:560px;margin:7px 0 14px;color:#717984;font-size:10px;line-height:1.6}
+.public-agent-heading>.eyebrow{margin:0 0 5px;color:#a9823d}
+.public-agent-heading>span{display:grid;place-items:center;width:35px;height:35px;flex:none;border-radius:10px;background:#f2eddf;color:#0f1e2e;font-size:19px}
+.public-agent-messages{display:grid;gap:8px;max-height:270px;overflow:auto;padding:12px;border:1px solid #ece9e0;border-radius:10px;background:#fff}
+.public-agent-message{max-width:88%;margin:0;padding:10px 12px;border-radius:10px;color:#344453;font-size:11px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
+.public-agent-message.assistant{justify-self:start;background:#f4f3ed}
+.public-agent-message.user{justify-self:end;background:#0f1e2e;color:#fff}
+.public-agent-form{display:grid;gap:10px;margin-top:12px}
+.public-agent-form>label:first-child{display:grid;gap:6px;color:#405060;font-size:10px;font-weight:700}
+.public-agent-form textarea{width:100%;min-height:62px;border:1px solid #dfe3e6;border-radius:8px;background:#fff;padding:10px;color:#243b4d;font:inherit;font-size:11px;line-height:1.5;resize:vertical}
+.public-agent-form textarea:focus{outline:none;border-color:#c8a96a;box-shadow:0 0 0 3px #c8a96a2a}
+.public-agent-consent{display:flex;align-items:flex-start;gap:8px;color:#74808a;font-size:9px;font-weight:500;line-height:1.55}
+.public-agent-consent input{width:15px;height:15px;flex:none;margin:1px 0 0;accent-color:#0f1e2e}
+.public-agent-form>.button,.public-agent-complete{min-height:40px;font-size:10px}
+.public-agent-form>.button{background:#0f1e2e}
+.public-agent-complete{width:100%;margin-top:8px;border-color:#c8a96a;color:#725b2c}
+.public-agent-footnote{margin:9px 0 0;color:#858e96;font-size:9px;line-height:1.55}
+.public-agent-chat .notice{margin:9px 0 0}
+.ai-agent-factory{display:grid;gap:12px;padding:16px;border:1px solid #e5e9e4;border-radius:12px;background:#fbfcfa}
+.ai-agent-factory-heading,.ai-agent-card-heading,.ai-agent-form-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.ai-agent-factory-heading h3{margin:0;color:#0f1e2e;font:700 15px Manrope,sans-serif}
+.ai-agent-factory-heading .eyebrow{margin:0 0 5px;color:#a9823d}
+.ai-agent-factory-heading p:not(.eyebrow){margin:6px 0 0;color:#75818b;font-size:10px;line-height:1.5}
+.ai-agent-factory-heading>.button{flex:none;font-size:9px}
+.ai-agent-factory-note{margin:0;color:#78838c;font-size:9px;line-height:1.55}
+.ai-agent-factory-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:10px}
+.ai-factory-card{display:flex;min-width:0;flex-direction:column;gap:8px;padding:12px;border:1px solid #e5e9e4;border-radius:10px;background:#fff}
+.ai-factory-card.inactive{opacity:.7}
+.ai-factory-card-heading{align-items:center}
+.ai-factory-card-heading>div>span{color:#87919a;font-size:8px;font-weight:700;text-transform:uppercase;letter-spacing:.5px}
+.ai-factory-card h4,.ai-agent-form h4{margin:4px 0 0;color:#23384b;font:700 12px Manrope,sans-serif}
+.ai-factory-public-badge{max-width:130px;padding:6px 7px;border-radius:6px;background:#f3eddd;color:#80672f;font-size:7px;line-height:1.35;text-align:center}
+.ai-factory-card>p{margin:0;color:#687580;font-size:9px;line-height:1.5}
+.ai-factory-card .ai-factory-knowledge{display:-webkit-box;min-height:40px;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:3}
+.ai-factory-actions{display:grid;gap:6px;margin-top:auto;padding-top:3px}
+.ai-factory-actions .button{min-height:32px;padding:7px;font-size:8px}
+.ai-agent-form{display:grid;gap:10px;padding:14px;border:1px solid #e4e8e3;border-radius:10px;background:#fff}
+.ai-agent-form-heading{align-items:center}
+.ai-agent-form-heading .button{padding:5px 8px;font-size:9px}
+.ai-agent-role-label{margin:0;color:#7d8991;font-size:9px}
+.ai-agent-form>label:not(.ai-agent-active-field){display:grid;gap:6px;color:#445664;font-size:10px;font-weight:700}
+.ai-agent-form input:not([type=checkbox]),.ai-agent-form textarea{width:100%;border:1px solid #dfe4e6;border-radius:8px;background:#fff;padding:10px;color:#263c4f;font:inherit;font-size:10px}
+.ai-agent-form textarea{resize:vertical;line-height:1.55}
+.ai-agent-form input:focus,.ai-agent-form textarea:focus{outline:none;border-color:#c8a96a;box-shadow:0 0 0 3px #c8a96a24}
+.ai-agent-active-field{display:flex;align-items:center;gap:7px;color:#53636f;font-size:9px}
+.ai-agent-active-field input{accent-color:#0f1e2e}
+.ai-agent-form-actions{display:flex;justify-content:flex-end}
+.ai-agent-form-actions .button{min-height:36px;font-size:9px}
+.ai-agent-factory .notice[data-type=success]{color:#286342;background:#edf7ef;border:1px solid #d3e9d7}
+@media(max-width:600px){.public-agent-chat{padding:13px}.public-agent-heading h2{font-size:15px}.public-agent-message{max-width:95%}.ai-agent-factory-heading{flex-direction:column}.ai-agent-factory-heading>.button{width:100%}.ai-factory-card-heading{align-items:flex-start}}
 .portal-hero-logo{display:block;width:176px;height:58px;margin:0 0 23px;border-radius:4px;background:#fff;object-fit:cover;object-position:center}
 .portal-agent-card{padding-top:24px}
 .portal-agent-photo{position:relative;width:62px;height:62px;overflow:hidden;border:2px solid #fff;border-radius:50%;background:linear-gradient(145deg,#e9dfc9,#d9e3e9);box-shadow:0 0 0 1px #d9dce0}

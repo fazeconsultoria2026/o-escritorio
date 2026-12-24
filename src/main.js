@@ -96,9 +96,13 @@ const opportunityFieldsBySegment = {
   music: [['performance_type','Formato da apresentação'],['event_date','Data do evento','date'],['event_city','Cidade do evento'],['audience_size','Público estimado'],['event_structure','Estrutura necessária']],
   other: [['need_category','Produto ou serviço solicitado'],['delivery_format','Formato de atendimento'],['target_date','Prazo desejado','date']],
 }
-let state = { session: null, orgs: [], orgId: '', aiNotebook: {}, aiNotebookSchemaReady: false, publicPortalPartners: [], publicPortalPartnersStatus: 'loading', publicDemoSegment: 'services', publicDemoAgent: 'receptionist', organizationPixSchemaReady: false, financialHybridSchemaReady: false, publicLeadSlug: '', publicLeadSlugSchemaReady: false, dailyLeadActivity: { lead_created: 0, whatsapp_sent: 0, followup_completed: 0 }, dailyLeadActivitySchemaReady: false, pilotMetrics: null, pilotGoals: { ...pilotGoalDefaults }, pilotSchemaReady: false, partnerLocationSchemaReady: false, partnerPixSchemaReady: false, partnerMatchIndex: [], opportunities: [], tasks: [], contacts: [], contactPrivacySchemaReady: false, leads: [], leadsSchemaReady: true, leadFilters: { search: '', segment: '', source: '', temperature: '', status: '' }, receivables: [], payables: [], receivablesSchemaReady: true, payablesSchemaReady: true, members: [], invitationCode: '', services: [], publicServices: [], editingServiceId: '', partners: [], ownPartnerProfile: null, partnerRequests: [], bookableResources: [], reservations: [], reservationSchemaReady: true, spaceCreditPackages: [], spaceCreditClients: [], spaceCreditContacts: [], creditPackageSchemaReady: false, spaceContactBeneficiarySchemaReady: false, role: '', busy: false, editingContactId: '', pendingQuickSaleContact: false, quickSaleContactId: '', activeView: 'overview' }
+let state = { session: null, orgs: [], orgId: '', aiNotebook: {}, aiNotebookSchemaReady: false, organizationAgents: [], aiAgentSchemaReady: false, aiAgentEditorOpen: false, aiAgentEditingId: '', aiAgentNotice: '', publicPortalPartners: [], publicPortalPartnersStatus: 'loading', publicDemoSegment: 'services', publicDemoAgent: 'receptionist', organizationPixSchemaReady: false, financialHybridSchemaReady: false, publicLeadSlug: '', publicLeadSlugSchemaReady: false, dailyLeadActivity: { lead_created: 0, whatsapp_sent: 0, followup_completed: 0 }, dailyLeadActivitySchemaReady: false, pilotMetrics: null, pilotGoals: { ...pilotGoalDefaults }, pilotSchemaReady: false, partnerLocationSchemaReady: false, partnerPixSchemaReady: false, partnerMatchIndex: [], opportunities: [], tasks: [], contacts: [], contactPrivacySchemaReady: false, leads: [], leadsSchemaReady: true, leadFilters: { search: '', segment: '', source: '', temperature: '', status: '' }, receivables: [], payables: [], receivablesSchemaReady: true, payablesSchemaReady: true, members: [], invitationCode: '', services: [], publicServices: [], editingServiceId: '', partners: [], ownPartnerProfile: null, partnerRequests: [], bookableResources: [], reservations: [], reservationSchemaReady: true, spaceCreditPackages: [], spaceCreditClients: [], spaceCreditContacts: [], creditPackageSchemaReady: false, spaceContactBeneficiarySchemaReady: false, role: '', busy: false, editingContactId: '', pendingQuickSaleContact: false, quickSaleContactId: '', activeView: 'overview' }
+state.aiAgentNoticeType = 'error'
 let aiAssistant = { selectedRecord: null, agent: 'commercial', result: '', mode: '', history: [], busy: false }
 let aiRequestCounter = 0
+let publicAgentConversation = []
+let publicAgentBusy = false
+const publicAiSensitivePattern = /(?:\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b|\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b|\b\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}\b|\+?\d[\d().\s-]{9,}\d)/i
 
 const workspaceViews = {
   overview: { hash: '#overview', label: 'Visão geral', eyebrow: 'PAINEL DE OPERAÇÃO' },
@@ -246,6 +250,18 @@ function renderPublicLeadCapture(slug) {
           <p class="eyebrow">FALE COM A NOSSA EQUIPE</p>
           <h1>Conte como podemos ajudar seu negócio.</h1>
           <p class="public-capture-intro">Preencha o formulário e nossa equipe entrará em contato para entender sua necessidade.</p>
+          <section class="public-agent-chat" aria-labelledby="public-agent-title">
+            <div class="public-agent-heading"><div><p class="eyebrow">ATENDIMENTO VIRTUAL</p><h2 id="public-agent-title">Falar com nossa Recepcionista Virtual Agora</h2><p>Faça uma pergunta para iniciar o pré-atendimento. Não informe telefone, e-mail, documentos ou outros dados pessoais no chat.</p></div><span aria-hidden="true">✦</span></div>
+            <div id="public-agent-messages" class="public-agent-messages" role="log" aria-live="polite"><p class="public-agent-message assistant">Olá! Posso ajudar a entender sua necessidade e orientar o próximo passo. O que você gostaria de saber?</p></div>
+            <div id="public-agent-notice" class="notice" hidden></div>
+            <form id="public-agent-form" class="public-agent-form">
+              <label for="public-agent-message">Sua mensagem<textarea id="public-agent-message" name="message" rows="2" maxlength="1000" required placeholder="Ex.: Gostaria de entender como funciona o atendimento para minha empresa."></textarea></label>
+              <label class="public-agent-consent"><input id="public-agent-consent" name="consent" type="checkbox" required><span>Autorizo o uso das mensagens para responder neste chat. Quando a IA generativa estiver ativa, elas serão enviadas ao Google. A conversa não é salva no banco; o resumo só será registrado se eu enviar o formulário.</span></label>
+              <button class="button primary" type="submit">Enviar mensagem</button>
+            </form>
+            <button type="button" id="public-agent-complete" class="button outline public-agent-complete" disabled>Concluir Triagem e Enviar Meus Dados</button>
+            <p class="public-agent-footnote">Quando a IA generativa estiver ativa, somente as mensagens desta conversa serão encaminhadas ao Google. Para enviar seus dados à equipe, revise o formulário abaixo e marque a autorização de contato.</p>
+          </section>
           <div id="public-lead-notice" class="notice" hidden></div>
           <form id="public-lead-form" class="public-capture-form">
             <div class="form-row"><label>Nome completo<input name="name" required minlength="2" maxlength="160" autocomplete="name" placeholder="Seu nome"></label><label>Empresa (opcional)<input name="company_name" maxlength="160" autocomplete="organization" placeholder="Nome da empresa"></label></div>
@@ -265,6 +281,106 @@ function renderPublicLeadCapture(slug) {
     </main>`
   document.querySelector('#public-lead-form').elements.segment.addEventListener('change', updatePublicLeadCustomSegmentField)
   document.querySelector('#public-lead-form').addEventListener('submit', submitPublicLead)
+  setupPublicAgentChat()
+}
+
+function appendPublicAgentMessage(role, text) {
+  const messages = document.querySelector('#public-agent-messages')
+  const bubble = document.createElement('p')
+  bubble.className = `public-agent-message ${role === 'user' ? 'user' : 'assistant'}`
+  bubble.textContent = text
+  messages.append(bubble)
+  messages.scrollTop = messages.scrollHeight
+  return bubble
+}
+
+function setupPublicAgentChat() {
+  publicAgentConversation = []
+  publicAgentBusy = false
+  document.querySelector('#public-agent-form').addEventListener('submit', sendPublicAgentMessage)
+  document.querySelector('#public-agent-complete').addEventListener('click', completePublicAgentTriage)
+}
+
+async function sendPublicAgentMessage(event) {
+  event.preventDefault()
+  const form = event.currentTarget
+  const input = form.elements.message
+  const currentMessage = input.value.trim()
+  if (publicAgentBusy) return
+  if (!/^[0-9a-f]{32}$/.test(publicCaptureSlug)) {
+    return setLeadNotice('public-agent-notice', 'Este link de captação não está configurado para o atendimento virtual.')
+  }
+  if (form.elements.consent.checked !== true) {
+    return setLeadNotice('public-agent-notice', 'Autorize o envio das mensagens à IA para usar o atendimento virtual.')
+  }
+  if (publicAiSensitivePattern.test(currentMessage)) {
+    return setLeadNotice('public-agent-notice', 'Não envie telefone, e-mail, CPF/CNPJ nem dados pessoais no chat. Use o formulário para seus dados de contato.')
+  }
+  if (publicAgentConversation.some((item) => publicAiSensitivePattern.test(item.text))) {
+    return setLeadNotice('public-agent-notice', 'Remova dados pessoais da conversa antes de continuar. Use o formulário para seus dados de contato.')
+  }
+
+  publicAgentBusy = true
+  const button = form.querySelector('[type="submit"]')
+  button.disabled = true
+  input.disabled = true
+  form.elements.consent.disabled = true
+  document.querySelector('#public-agent-complete').disabled = true
+  setLeadNotice('public-agent-notice', '')
+  const userBubble = appendPublicAgentMessage('user', currentMessage)
+  try {
+    const response = await fetch('/api/public-agent', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        organizationId: publicCaptureSlug,
+        history: publicAgentConversation.slice(-6),
+        message: currentMessage,
+        consent: true,
+      }),
+    })
+    const result = await response.json().catch(() => ({}))
+    if (!response.ok) {
+      userBubble.remove()
+      setLeadNotice('public-agent-notice', result.error || 'Não foi possível responder agora. Você pode continuar pelo formulário.')
+      return
+    }
+    if (typeof result.text !== 'string' || !result.text.trim()) {
+      userBubble.remove()
+      setLeadNotice('public-agent-notice', 'A recepcionista não retornou uma resposta. Você pode continuar pelo formulário.')
+      return
+    }
+    publicAgentConversation.push({ role: 'user', text: currentMessage })
+    publicAgentConversation.push({ role: 'model', text: result.text.trim() })
+    if (publicAgentConversation.length > 6) publicAgentConversation.splice(0, publicAgentConversation.length - 6)
+    appendPublicAgentMessage('assistant', result.text.trim())
+    if (result.message) setLeadNotice('public-agent-notice', result.message, 'info')
+    document.querySelector('#public-agent-complete').disabled = false
+    input.value = ''
+  } catch {
+    userBubble.remove()
+    setLeadNotice('public-agent-notice', 'O atendimento virtual está indisponível neste momento. Você pode continuar pelo formulário.')
+  } finally {
+    publicAgentBusy = false
+    button.disabled = false
+    input.disabled = false
+    form.elements.consent.disabled = false
+    document.querySelector('#public-agent-complete').disabled = publicAgentConversation.length === 0
+  }
+}
+
+function completePublicAgentTriage() {
+  if (!publicAgentConversation.length) return
+  const transcript = publicAgentConversation.slice(-6).map((item) => {
+    const label = item.role === 'user' ? 'Visitante' : 'Recepcionista virtual'
+    return `${label}: ${item.text}`
+  }).join('\n')
+  const summary = `Resumo da triagem com a recepcionista virtual:\n${transcript}`.slice(0, 1900)
+  const need = document.querySelector('#public-lead-form').elements.need
+  need.value = need.value.trim() ? `${need.value.trim()}\n\n${summary}`.slice(0, 2000) : summary
+  need.focus()
+  need.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  setLeadNotice('public-lead-notice', 'Resumo preenchido no formulário. Confira as informações, complete seus dados e autorize o contato antes de enviar.', 'success')
 }
 
 function updatePublicLeadCustomSegmentField() {
@@ -685,12 +801,14 @@ async function signup() {
 }
 
 async function loadOrganizations() {
+  const previousOrgId = state.orgId
   const { data, error } = await supabase.from('organization_memberships')
     .select('role, organization_id, organizations(id, display_name, segment, custom_segment)')
     .eq('active', true).order('created_at')
   if (error) throw error
   state.orgs = (data || []).filter((row) => row.organizations).map((row) => ({ ...row.organizations, role: row.role }))
   if (!state.orgId || !state.orgs.some((org) => org.id === state.orgId)) state.orgId = state.orgs[0]?.id || ''
+  if (state.orgId !== previousOrgId) resetAiAgentEditor()
   state.role = state.orgs.find((org) => org.id === state.orgId)?.role || ''
   state.aiNotebook = normalizeAiNotebook(null)
   state.aiNotebookSchemaReady = false
@@ -712,6 +830,26 @@ async function loadOrganizations() {
     const organization = state.orgs.find((item) => item.id === state.orgId)
     if (organization) Object.assign(organization, organizationPix.data || {})
   }
+  await loadOrganizationAgents()
+}
+async function loadOrganizationAgents() {
+  state.organizationAgents = []
+  state.aiAgentSchemaReady = false
+  if (!state.orgId) return
+  const { data, error } = await supabase.from('ai_agents')
+    .select('id,organization_id,name,role_type,segment,tone,knowledge_base,is_public_default,active,created_at')
+    .eq('organization_id', state.orgId)
+    .order('created_at')
+  if (error && ['42P01', 'PGRST202', 'PGRST205'].includes(error.code)) return
+  if (error) throw error
+  state.organizationAgents = data || []
+  state.aiAgentSchemaReady = true
+}
+function resetAiAgentEditor() {
+  state.aiAgentEditorOpen = false
+  state.aiAgentEditingId = ''
+  state.aiAgentNotice = ''
+  state.aiAgentNoticeType = 'error'
 }
 async function loadPublicLeadSlug() {
   state.publicLeadSlug = ''
@@ -741,6 +879,7 @@ async function acceptOrganizationInvite(event) {
   const { data, error } = await supabase.rpc('accept_organization_invite', { p_invite_id: String(form.get('invite_id') || '').trim() })
   if (error) return message(error.code === '42501' ? 'Confirme o e-mail da sua conta antes de aceitar o convite.' : dbError(error))
   resetAiAssistant()
+  resetAiAgentEditor()
   state.orgId = data; state.invitationCode = ''
   await loadWorkspace()
 }
@@ -782,6 +921,7 @@ async function createOrganization(event) {
   }
   document.querySelector('#organization-create-dialog')?.close()
   resetAiAssistant()
+  resetAiAgentEditor()
   state.orgId = data
   await loadWorkspace()
 }
@@ -1151,6 +1291,7 @@ function renderWorkspace() {
     }
     state.orgId = event.target.value
     resetAiAssistant()
+    resetAiAgentEditor()
     state.role = state.orgs.find((item) => item.id === state.orgId)?.role || ''
     await refreshWorkspace()
   })
@@ -2753,6 +2894,32 @@ function leadsPanelContent(canCreate) {
     <p class="lead-privacy-note">Registre somente dados comerciais necessários. A autorização de registro no CRM é solicitada e registrada no momento da conversão; o resumo enviado ao parceiro exige autorização separada.</p>
   </section>`
 }
+function aiAgentRoleLabel(roleType) {
+  return ({
+    receptionist: 'Recepcionista',
+    commercial: 'Consultor Comercial',
+    post_sale: 'Pós-venda / Retorno',
+    custom: 'Personalizado',
+  })[roleType] || 'Personalizado'
+}
+function aiAgentFactoryContent() {
+  const canManage = state.aiAgentSchemaReady && ['owner', 'admin'].includes(state.role)
+  const setupNote = !state.aiAgentSchemaReady
+    ? 'Aplique a migration 20261224110000_ai_agent_factory_public_receptionist.sql para carregar e configurar agentes.'
+    : !canManage
+      ? 'Somente proprietários e administradores podem alterar agentes e definir o atendente público.'
+      : 'As instruções do agente marcado como público ficam visíveis para o atendimento do link. Não inclua dados pessoais ou informações confidenciais.'
+  const cards = state.aiAgentSchemaReady && state.organizationAgents.length
+    ? state.organizationAgents.map((agent) => `<article class="ai-factory-card ${agent.active ? '' : 'inactive'}"><div class="ai-factory-card-heading"><div><span>${esc(aiAgentRoleLabel(agent.role_type))}${agent.active ? '' : ' · Inativo'}</span><h4>${esc(agent.name)}</h4></div>${agent.is_public_default ? '<b class="ai-factory-public-badge">ATENDENTE PÚBLICO OFICIAL</b>' : ''}</div><p><b>Tom:</b> ${esc(agent.tone || 'acolhedor e profissional')}</p><p class="ai-factory-knowledge">${esc(agent.knowledge_base || 'Sem instruções personalizadas.')}</p><div class="ai-factory-actions"><button type="button" class="button outline ai-agent-edit" data-id="${esc(agent.id)}" ${canManage ? '' : 'disabled'}>Editar agente</button><button type="button" class="button ${agent.is_public_default ? 'quiet' : 'outline'} ai-agent-default" data-id="${esc(agent.id)}" ${!canManage || !agent.active || agent.is_public_default ? 'disabled' : ''}>${agent.is_public_default ? 'Atendente público oficial' : 'Definir como atendente público'}</button></div></article>`).join('')
+    : state.aiAgentSchemaReady
+      ? '<div class="tasks-empty">Nenhum agente foi encontrado para esta organização.</div>'
+      : '<div class="reservation-setup"><b>Fábrica de Agentes aguardando ativação</b><p>Aplique a migration informada acima para criar os três agentes nativos e habilitar o atendente público.</p></div>'
+  const editingAgent = state.organizationAgents.find((agent) => agent.id === state.aiAgentEditingId)
+  const editor = state.aiAgentEditorOpen && canManage
+    ? `<form id="ai-agent-form" class="ai-agent-form"><div class="ai-agent-form-heading"><h4>${editingAgent ? 'Editar agente' : 'Criar agente personalizado'}</h4><button type="button" class="button quiet" id="ai-agent-cancel">Cancelar</button></div>${editingAgent ? `<input type="hidden" name="agent_id" value="${esc(editingAgent.id)}"><p class="ai-agent-role-label">Perfil: ${esc(aiAgentRoleLabel(editingAgent.role_type))}</p>` : '<input type="hidden" name="role_type" value="custom"><p class="ai-agent-role-label">Perfil: Personalizado</p>'}<label>Nome do agente<input name="name" required minlength="2" maxlength="100" value="${esc(editingAgent?.name || '')}" placeholder="Ex.: Clara · Recepção"></label><label>Tom de voz<input name="tone" required minlength="2" maxlength="120" value="${esc(editingAgent?.tone || 'acolhedor e profissional')}" placeholder="Ex.: acolhedor, direto e profissional"></label><label>Instruções e conhecimento específico<textarea name="knowledge_base" rows="5" maxlength="4000" placeholder="Descreva serviços confirmados, como acolher, perguntas de triagem e limites do agente.">${esc(editingAgent?.knowledge_base || '')}</textarea></label><label class="ai-agent-active-field"><input name="active" type="checkbox" ${editingAgent ? (editingAgent.active ? 'checked' : '') : 'checked'} ${editingAgent?.is_public_default ? 'disabled' : ''}>Agente ativo${editingAgent?.is_public_default ? ' · defina outro atendente antes de desativar este' : ''}</label><div class="ai-agent-form-actions"><button type="submit" class="button primary">${editingAgent ? 'Salvar alterações' : 'Criar agente'}</button></div></form>`
+    : ''
+  return `<section class="ai-agent-factory"><div class="ai-agent-factory-heading"><div><p class="eyebrow">FÁBRICA DE AGENTES</p><h3>Fábrica de Agentes da Empresa</h3><p>Personalize os perfis nativos e escolha qual agente atende visitantes no link público.</p></div><button type="button" class="button outline" id="ai-agent-create" ${canManage ? '' : 'disabled'}>＋ Criar Novo Agente Personalizado</button></div>${state.aiAgentNotice ? `<div class="notice" data-type="${state.aiAgentNoticeType || 'error'}">${esc(state.aiAgentNotice)}</div>` : ''}<p class="ai-agent-factory-note">${esc(setupNote)}</p><div class="ai-agent-factory-grid">${cards}</div>${editor}</section>`
+}
 function aiAssistantPanelContent() {
   const recordOptions = [
     ...state.opportunities.map((item) => ({
@@ -2785,6 +2952,7 @@ function aiAssistantPanelContent() {
     <div class="panel-heading"><div><p class="eyebrow">CONSULTOR IA · POR SEGMENTO</p><h2>Consultor IA O Escritório</h2><p>Materiais comerciais e operacionais alinhados a ${esc(segmentLabel(state.orgs.find((item) => item.id === state.orgId)))}.</p></div><span class="assistant-mark" aria-hidden="true">✦</span></div>
     <div class="assistant-content">
       <section class="assistant-agents"><div><p class="eyebrow">AGENTES PRONTOS DE FÁBRICA</p><h3>Escolha o perfil para esta conversa</h3><p>Os três perfis são orientados pelo segmento da organização selecionada.</p></div><div class="assistant-agent-grid">${agentOptions}</div></section>
+      ${aiAgentFactoryContent()}
       <section class="assistant-notebook"><div class="assistant-notebook-heading"><div><p class="eyebrow">PERSONALIZAÇÃO DA EMPRESA</p><h3>Caderno da Minha Empresa</h3><p>Preencha o básico uma vez para dar contexto às respostas do Consultor IA.</p></div></div><form id="assistant-notebook-form"><div class="assistant-notebook-grid">${notebookInputs}</div><div class="assistant-notebook-footer"><small>${esc(notebookMessage)} Não inclua dados pessoais, telefones particulares ou documentos.</small><button type="submit" class="button outline" ${canEditNotebook ? '' : 'disabled'}>Salvar caderno</button></div></form></section>
       <div class="assistant-context">
         <label>Usar registro do CRM (opcional)<select id="assistant-record-select"><option value="">Sem registro selecionado</option>${options}</select></label>
@@ -2830,6 +2998,15 @@ function assistantContact() {
 function setupAiAssistantInteractions() {
   const panel = document.querySelector('.assistant-panel')
   if (!panel) return
+  panel.querySelector('#ai-agent-create')?.addEventListener('click', () => openAiAgentEditor())
+  panel.querySelector('#ai-agent-cancel')?.addEventListener('click', () => closeAiAgentEditor())
+  panel.querySelector('#ai-agent-form')?.addEventListener('submit', saveAiAgent)
+  panel.querySelectorAll('.ai-agent-edit').forEach((button) => {
+    button.addEventListener('click', () => openAiAgentEditor(button.dataset.id))
+  })
+  panel.querySelectorAll('.ai-agent-default').forEach((button) => {
+    button.addEventListener('click', () => setPublicAiAgent(button.dataset.id, button))
+  })
   panel.querySelector('#assistant-record-select').addEventListener('change', (event) => {
     const [type, id] = event.currentTarget.value.split(':')
     aiAssistant.selectedRecord = id ? getAiRecord(type, id) : null
@@ -2867,6 +3044,107 @@ function setupAiAssistantInteractions() {
     button.addEventListener('click', () => openAiAssistant(button.dataset.recordType, button.dataset.id))
   })
   updateAiAssistantPanel()
+}
+function openAiAgentEditor(agentId = '') {
+  if (!state.aiAgentSchemaReady || !['owner', 'admin'].includes(state.role)) return
+  state.aiAgentEditingId = agentId
+  state.aiAgentEditorOpen = true
+  state.aiAgentNotice = ''
+  state.aiAgentNoticeType = 'error'
+  renderWorkspace()
+}
+function closeAiAgentEditor() {
+  state.aiAgentEditingId = ''
+  state.aiAgentEditorOpen = false
+  renderWorkspace()
+}
+async function saveAiAgent(event) {
+  event.preventDefault()
+  if (!state.aiAgentSchemaReady || !['owner', 'admin'].includes(state.role)) {
+    state.aiAgentNotice = 'Somente proprietários e administradores podem salvar agentes.'
+    state.aiAgentNoticeType = 'error'
+    renderWorkspace()
+    return
+  }
+  const form = new FormData(event.currentTarget)
+  const agentId = String(form.get('agent_id') || '')
+  const existing = state.organizationAgents.find((agent) => agent.id === agentId)
+  const name = String(form.get('name') || '').trim()
+  const tone = String(form.get('tone') || '').trim()
+  const knowledgeBase = String(form.get('knowledge_base') || '').trim()
+  if (name.length < 2 || name.length > 100 || tone.length < 2 || tone.length > 120 || knowledgeBase.length > 4000) {
+    state.aiAgentNotice = 'Confira o nome, o tom e o limite de caracteres das instruções.'
+    state.aiAgentNoticeType = 'error'
+    renderWorkspace()
+    return
+  }
+  if (publicAiSensitivePattern.test(knowledgeBase)) {
+    state.aiAgentNotice = 'Remova telefones, e-mails e documentos das instruções do agente.'
+    state.aiAgentNoticeType = 'error'
+    renderWorkspace()
+    return
+  }
+  const active = existing?.is_public_default ? true : form.get('active') === 'on'
+  const payload = {
+    name,
+    tone,
+    knowledge_base: knowledgeBase,
+    active,
+  }
+  const submitButton = event.currentTarget.querySelector('[type="submit"]')
+  submitButton.disabled = true
+  try {
+    const result = existing
+      ? await supabase.from('ai_agents').update(payload).eq('organization_id', state.orgId).eq('id', existing.id)
+      : await supabase.from('ai_agents').insert({
+        ...payload,
+        organization_id: state.orgId,
+        role_type: 'custom',
+      })
+    if (result.error) {
+      state.aiAgentNotice = dbError(result.error)
+      state.aiAgentNoticeType = 'error'
+      renderWorkspace()
+      return
+    }
+    await loadOrganizationAgents()
+    state.aiAgentEditingId = ''
+    state.aiAgentEditorOpen = false
+    state.aiAgentNotice = 'Agente salvo.'
+    state.aiAgentNoticeType = 'success'
+    renderWorkspace()
+  } catch (error) {
+    state.aiAgentNotice = dbError(error)
+    state.aiAgentNoticeType = 'error'
+    renderWorkspace()
+  } finally {
+    submitButton.disabled = false
+  }
+}
+async function setPublicAiAgent(agentId, button) {
+  if (!state.aiAgentSchemaReady || !['owner', 'admin'].includes(state.role)) return
+  button.disabled = true
+  try {
+    const { error } = await supabase.rpc('set_public_ai_agent', { p_agent_id: agentId })
+    if (error) {
+      state.aiAgentNotice = error.code === 'PGRST202'
+        ? 'Aplique a migration da Fábrica de Agentes para definir o atendente público.'
+        : dbError(error)
+      state.aiAgentNoticeType = 'error'
+      renderWorkspace()
+      return
+    }
+    await loadOrganizationAgents()
+    state.aiAgentNotice = 'Atendente público oficial atualizado.'
+    state.aiAgentNoticeType = 'success'
+    renderWorkspace()
+  } catch (error) {
+    state.aiAgentNotice = dbError(error)
+    state.aiAgentNoticeType = 'error'
+    renderWorkspace()
+  } finally {
+    button.disabled = false
+  }
 }
 function updateAiAssistantPanel() {
   const panel = document.querySelector('.assistant-panel')
