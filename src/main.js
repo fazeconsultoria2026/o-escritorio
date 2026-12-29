@@ -1207,53 +1207,103 @@ function dashboardGaugeContent(paidThisMonth) {
   const realized = paidThisMonth.reduce((sum, item) => sum + Number(item.amount || 0), 0)
   const goal = state.pilotSchemaReady ? Number(state.pilotGoals.monthly_revenue_goal) : 0
   const percentage = goal > 0 ? Math.min(Math.round(realized / goal * 100), 100) : 0
-  return `<section class="dashboard-card dashboard-gauge-card"><div class="dashboard-card-heading"><div><p class="eyebrow">META DO MÊS</p><h2>Receita recebida</h2></div><span class="dashboard-card-icon lavender">◎</span></div><svg class="goal-gauge" viewBox="0 0 220 130" role="img" aria-label="${goal > 0 ? `${percentage}% da meta de receita mensal` : 'Meta mensal indisponível'}"><path class="goal-gauge-track" d="M 20 112 A 90 90 0 0 1 200 112" pathLength="100"/><path class="goal-gauge-value" d="M 20 112 A 90 90 0 0 1 200 112" pathLength="100" stroke-dasharray="${percentage} ${100 - percentage}"/><text class="goal-gauge-percent" x="110" y="92" text-anchor="middle">${goal > 0 ? `${percentage}%` : '—'}</text><text class="goal-gauge-caption" x="110" y="116" text-anchor="middle">${goal > 0 ? 'da meta mensal' : 'meta indisponível'}</text></svg><div class="goal-gauge-summary"><div><span>Realizado</span><b>${money(realized)}</b></div><div><span>Meta</span><b>${goal > 0 ? money(goal) : 'Não definida'}</b></div></div></section>`
+  const segmentCount = 10
+  const segmentAngle = Math.PI / segmentCount
+  const gap = 0.055
+  const segments = Array.from({ length: segmentCount }, (_, index) => {
+    const start = Math.PI - index * segmentAngle - gap / 2
+    const end = Math.PI - (index + 1) * segmentAngle + gap / 2
+    const x1 = 110 + 83 * Math.cos(start)
+    const y1 = 101 - 83 * Math.sin(start)
+    const x2 = 110 + 83 * Math.cos(end)
+    const y2 = 101 - 83 * Math.sin(end)
+    const active = goal > 0 && index < Math.round(percentage / 10)
+    return `<path class="goal-gauge-segment ${active ? 'active' : ''}" d="M ${x1.toFixed(2)} ${y1.toFixed(2)} A 83 83 0 0 1 ${x2.toFixed(2)} ${y2.toFixed(2)}"/>`
+  }).join('')
+  return `<section class="dashboard-card dashboard-gauge-card"><div class="dashboard-card-heading"><div><p class="eyebrow">META DO MÊS</p><h2>Receita recebida</h2></div><span class="dashboard-card-icon lavender">◎</span></div><svg class="goal-gauge" viewBox="0 0 220 126" role="img" aria-label="${goal > 0 ? `${percentage}% da meta de receita mensal` : 'Meta mensal indisponível'}">${segments}<text class="goal-gauge-percent" x="110" y="91" text-anchor="middle">${goal > 0 ? `${percentage}%` : '—'}</text><text class="goal-gauge-caption" x="110" y="110" text-anchor="middle">${goal > 0 ? 'da meta mensal' : 'meta indisponível'}</text></svg><div class="goal-gauge-summary"><div><span>Realizado</span><b>${money(realized)}</b></div><div><span>Meta</span><b>${goal > 0 ? money(goal) : 'Não definida'}</b></div></div></section>`
 }
 
 function dashboardFunnelContent(openOpportunities, closedOpportunities) {
-  const contactCount = state.leads.filter((lead) => lead.status === 'contacted').length
-  const qualifiedCount = state.leads.filter((lead) => lead.status === 'qualified').length
-  const values = [
-    ['Leads', state.leads.length, '#7C3AED'],
-    ['Em contato', contactCount, '#8B5CF6'],
-    ['Qualificados', qualifiedCount, '#10B981'],
-    ['Oportunidades', openOpportunities.length, '#0F1E2E'],
-    ['Ganhos', closedOpportunities.filter((item) => item.status === 'won').length, '#10B981'],
-    ['Perdidos', closedOpportunities.filter((item) => item.status === 'lost').length, '#F06548'],
+  const won = closedOpportunities.filter((item) => item.status === 'won').length
+  const lost = closedOpportunities.filter((item) => item.status === 'lost').length
+  const total = openOpportunities.length + won + lost
+  const maximum = Math.max(1, total)
+  const top = 28
+  const bottom = 184
+  const plotHeight = bottom - top
+  const yAt = (value) => bottom - value / maximum * plotHeight
+  const bars = [
+    { label: 'Oportunidades', value: total, start: 0, end: total, type: 'total' },
+    { label: 'Ganhos', value: won, start: total, end: total - won, type: 'won' },
+    { label: 'Perdidas', value: lost, start: total - won, end: openOpportunities.length, type: 'lost' },
+    { label: 'Em aberto', value: openOpportunities.length, start: 0, end: openOpportunities.length, type: 'total' },
   ]
-  const max = Math.max(1, ...values.map(([, value]) => value))
-  const plotTop = 24
-  const plotHeight = 158
-  const barWidth = 54
-  const gap = 43
-  const svgBars = values.map(([label, value, color], index) => {
-    const x = 35 + index * (barWidth + gap)
-    const height = value ? Math.max(4, Number(value) / max * plotHeight) : 2
-    const y = plotTop + plotHeight - height
-    return `<g class="funnel-bar-group"><text class="funnel-bar-value" x="${x + barWidth / 2}" y="${Math.max(15, y - 8)}" text-anchor="middle">${value}</text><rect x="${x}" y="${y}" width="${barWidth}" height="${height}" rx="12" fill="${color}"/><text class="funnel-bar-label" x="${x + barWidth / 2}" y="207" text-anchor="middle">${esc(label)}</text></g>`
+  const svgBars = bars.map((bar, index) => {
+    const x = 48 + index * 132
+    const width = 58
+    const y1 = yAt(bar.start)
+    const y2 = yAt(bar.end)
+    const height = Math.max(2, Math.abs(y2 - y1))
+    const y = Math.min(y1, y2)
+    const labelValue = bar.type === 'won' || bar.type === 'lost' ? `−${bar.value}` : String(bar.value)
+    const fill = bar.type === 'won' ? '#00B85C' : bar.type === 'lost' ? '#FF5A36' : '#0F1E2E'
+    const connector = index < bars.length - 1
+      ? `<line class="waterfall-connector" x1="${x + width}" y1="${yAt(bar.end)}" x2="${x + 132}" y2="${yAt(bar.end)}"/>`
+      : ''
+    return `${connector}<g class="waterfall-bar"><rect class="waterfall-track" x="${x}" y="${top}" width="${width}" height="${plotHeight}" rx="7"/><rect class="waterfall-value ${bar.type}" x="${x}" y="${y}" width="${width}" height="${height}" rx="7"/><text class="waterfall-value-label" x="${x + width / 2}" y="${Math.max(16, y - 8)}" text-anchor="middle">${labelValue}</text><text class="waterfall-category-label" x="${x + width / 2}" y="211" text-anchor="middle">${esc(bar.label)}</text></g>`
   }).join('')
-  const svgWidth = 35 + values.length * (barWidth + gap)
-  return `<section class="dashboard-card funnel-chart-card"><div class="dashboard-card-heading"><div><p class="eyebrow">VISÃO COMERCIAL</p><h2>Funil de vendas</h2><p>Volume atual por etapa</p></div><span class="dashboard-card-icon emerald">↗</span></div><div class="funnel-chart-scroll"><svg class="funnel-chart" viewBox="0 0 ${svgWidth} 225" role="img" aria-label="Barras com a quantidade de leads, contatos, qualificados, oportunidades, ganhos e perdas">${svgBars}</svg></div></section>`
+  return `<section class="dashboard-card waterfall-card"><div class="dashboard-card-heading"><div><p class="eyebrow">MOVIMENTO DO FUNIL</p><h2>Oportunidades e resultados</h2><p>Composição atual do pipeline</p></div><span class="dashboard-card-icon">↗</span></div><div class="waterfall-chart-scroll"><svg class="waterfall-chart" viewBox="0 0 560 226" role="img" aria-label="Gráfico de cascata: ${total} oportunidades, ${won} ganhos, ${lost} perdidos e ${openOpportunities.length} em aberto"><defs><pattern id="waterfall-hatch" width="8" height="8" patternTransform="rotate(45)" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="#f4f5f7"/><line x1="0" y1="0" x2="0" y2="8" stroke="#d7dce3" stroke-width="3"/></pattern></defs>${svgBars}<line class="waterfall-baseline" x1="30" y1="${bottom}" x2="530" y2="${bottom}"/></svg></div><div class="chart-legend"><span><i class="navy"></i>Pipeline</span><span><i class="green"></i>Ganhos</span><span><i class="coral"></i>Perdas</span></div></section>`
 }
 
 function dashboardStageNetworkContent(openOpportunities, activeStages) {
-  const stageValues = activeStages.map(([key, label]) => ({
-    label,
-    value: openOpportunities.filter((item) => item.stage === key).reduce((sum, item) => sum + Number(item.expected_value || 0), 0),
-  }))
-  const maxStageValue = Math.max(1, ...stageValues.map((item) => item.value))
-  const stageRows = stageValues.map((item, index) => `<div class="horizontal-metric-row"><div><span>${esc(item.label)}</span><b>${money(item.value)}</b></div><progress class="stage-progress stage-color-${index % 5}" value="${item.value}" max="${maxStageValue}" aria-label="${esc(item.label)}: ${money(item.value)}"></progress></div>`).join('')
-  const sent = state.partnerRequests.filter((item) => item.direction === 'sent').length
-  const received = state.partnerRequests.filter((item) => item.direction === 'received').length
-  const completed = state.partnerRequests.filter((item) => item.direction === 'received' && item.status === 'completed').length
-  const networkMax = Math.max(1, sent, received)
-  const networkRows = [
-    ['Pedidos enviados', sent, '#7C3AED'],
-    ['Pedidos recebidos', received, '#8B5CF6'],
-    ['Pedidos concluídos', completed, '#10B981'],
-  ].map(([label, value, color]) => `<div class="horizontal-metric-row"><div><span>${label}</span><b>${value}</b></div><progress class="network-progress" style="--progress-color:${color}" value="${value}" max="${networkMax}" aria-label="${label}: ${value}"></progress></div>`).join('')
-  const completionRate = received ? Math.round(completed / received * 100) : 0
-  return `<section class="dashboard-card stage-network-card"><div class="dashboard-card-heading"><div><p class="eyebrow">VALOR &amp; PARCERIAS</p><h2>Etapas e rede</h2></div><span class="dashboard-card-icon emerald">⌁</span></div><div class="stage-network-columns"><section><h3>Valor em aberto por etapa</h3><div class="horizontal-metrics">${stageRows || '<p class="chart-empty">Ainda não há valores no funil.</p>'}</div></section><section><h3>Movimento da rede de parceiros</h3><div class="horizontal-metrics">${networkRows}<p class="network-completion"><b>${completionRate}%</b> dos pedidos recebidos foram concluídos</p></div></section></div></section>`
+  const stageValues = activeStages.map(([key, label]) => {
+    const opportunities = openOpportunities.filter((item) => item.stage === key)
+    return {
+      label,
+      count: opportunities.length,
+      riskCount: opportunities.filter((item) => dueByToday(item.next_action_at)).length,
+      value: opportunities.reduce((sum, item) => sum + Number(item.expected_value || 0), 0),
+    }
+  })
+  const maxStageCount = Math.max(1, ...stageValues.map((item) => item.count))
+  const stageRows = stageValues.map((item, index) => {
+    const previousCount = index ? stageValues[index - 1].count : null
+    const conversion = index === 0
+      ? 'Etapa inicial'
+      : previousCount ? `${Math.round(item.count / previousCount * 100)}% vs. anterior` : 'Sem base anterior'
+    return `<div class="pipeline-stage-row"><div class="pipeline-stage-heading"><b>${esc(item.label)}</b><span>${item.count}</span>${item.riskCount ? `<small class="risk-badge">${item.riskCount} em risco</small>` : ''}</div><progress value="${item.count}" max="${maxStageCount}" aria-label="${esc(item.label)}: ${item.count} oportunidades"></progress><div class="pipeline-stage-meta"><span>${money(item.value)}</span><small>${conversion}</small></div></div>`
+  }).join('')
+  const stageContent = stageValues.length
+    ? stageRows
+    : '<p class="chart-empty">Não há etapas comerciais configuradas.</p>'
+  const stageRisk = stageValues.reduce((sum, item) => sum + item.riskCount, 0)
+  return `<section class="dashboard-card pipeline-stage-card"><div class="dashboard-card-heading"><div><p class="eyebrow">CARTEIRA COMERCIAL</p><h2>Pipeline por etapa</h2></div><span class="dashboard-card-icon">▤</span></div><div class="pipeline-stage-list">${stageContent}</div><p class="pipeline-stage-summary">${stageRisk ? `${stageRisk} oportunidade(s) com follow-up vencido ou para hoje` : 'Conversão observada entre as etapas atuais'}</p></section>`
+}
+
+function dashboardPartnerGoalContent() {
+  const current = state.pilotSchemaReady
+    ? Number(state.pilotMetrics.active_partners || 0)
+    : state.partners.length
+  const goal = state.pilotSchemaReady ? Number(state.pilotGoals.active_partner_goal || 0) : 0
+  const scale = Math.max(1, current, goal)
+  const chartTop = 28
+  const baseline = 155
+  const chartHeight = baseline - chartTop
+  const currentHeight = current / scale * chartHeight
+  const goalHeight = goal / scale * chartHeight
+  const currentPercent = goal > 0 ? Math.round(current / goal * 100) : null
+  return `<section class="dashboard-card partner-goal-card"><div class="dashboard-card-heading"><div><p class="eyebrow">REDE DO ESCRITÓRIO</p><h2>Parceiros vs. meta</h2></div><span class="dashboard-card-icon">◇</span></div><div class="partner-goal-chart-wrap"><svg class="partner-goal-chart" viewBox="0 0 250 205" role="img" aria-label="${current} parceiros ativos${goal > 0 ? ` de uma meta de ${goal}` : ', meta não definida'}"><defs><pattern id="partner-goal-hatch" width="8" height="8" patternTransform="rotate(45)" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="#f4f5f7"/><line x1="0" y1="0" x2="0" y2="8" stroke="#d7dce3" stroke-width="3"/></pattern></defs><line class="partner-goal-baseline" x1="32" y1="${baseline}" x2="218" y2="${baseline}"/><rect class="partner-goal-bar actual" x="66" y="${baseline - currentHeight}" width="48" height="${Math.max(2, currentHeight)}" rx="8"/><rect class="partner-goal-bar target" x="136" y="${baseline - goalHeight}" width="48" height="${Math.max(2, goalHeight)}" rx="8"/><text class="partner-goal-value" x="90" y="${Math.max(18, baseline - currentHeight - 9)}" text-anchor="middle">${currentPercent === null ? current : `${currentPercent}%`}</text><text class="partner-goal-value" x="160" y="${Math.max(18, baseline - goalHeight - 9)}" text-anchor="middle">${goal > 0 ? '100%' : '—'}</text><text class="partner-goal-label" x="90" y="177" text-anchor="middle">Atual</text><text class="partner-goal-label" x="160" y="177" text-anchor="middle">Meta</text></svg></div><div class="partner-goal-summary"><span><b>${current}</b> parceiro(s) ativo(s)</span><span><b>${goal > 0 ? goal : '—'}</b> ${goal > 0 ? 'na meta' : 'meta não definida'}</span></div><div class="partner-network-stats"><span>Pedidos enviados <b>${state.partnerRequests.filter((item) => item.direction === 'sent').length}</b></span><span>Recebidos <b>${state.partnerRequests.filter((item) => item.direction === 'received').length}</b></span><span>Concluídos <b>${state.partnerRequests.filter((item) => item.direction === 'received' && item.status === 'completed').length}</b></span></div></section>`
+}
+
+function dashboardVelocityContent(openOpportunities) {
+  const ages = openOpportunities
+    .map((item) => (Date.now() - new Date(item.created_at).getTime()) / 86400000)
+    .filter((days) => Number.isFinite(days) && days >= 0)
+  const averageDays = ages.length ? Math.round(ages.reduce((sum, days) => sum + days, 0) / ages.length) : null
+  const today = new Date()
+  const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+  const overdueTasks = state.tasks.filter((task) => task.due_at && String(task.due_at).slice(0, 10) < todayKey).length
+  return `<section class="dashboard-card velocity-card"><div class="dashboard-card-heading"><div><p class="eyebrow">RITMO DA OPERAÇÃO</p><h2>Velocidade operacional</h2></div><span class="dashboard-card-icon">◷</span></div><div class="velocity-metrics"><article class="velocity-metric"><span class="velocity-icon">⌁</span><small>Tempo no funil · média</small><b>${averageDays === null ? '—' : `${averageDays} dias`}</b><span>${ages.length} oportunidade(s) em aberto</span></article><article class="velocity-metric"><span class="velocity-icon alert">!</span><small>Pendências vencidas</small><b>${overdueTasks}</b><span>${state.tasks.length} tarefa(s) em aberto</span></article></div></section>`
 }
 
 function dashboardOutcomeDonutContent(mode = state.dashboardOutcomeMode) {
@@ -1281,7 +1331,7 @@ function dashboardOutcomeDonutContent(mode = state.dashboardOutcomeMode) {
 }
 
 function dashboardChartsContent(openOpportunities, closedOpportunities, activeStages, paidThisMonth) {
-  return `<section class="dashboard-charts" data-module-view="overview">${dashboardGaugeContent(paidThisMonth)}${dashboardFunnelContent(openOpportunities, closedOpportunities)}${dashboardStageNetworkContent(openOpportunities, activeStages)}<div id="outcome-chart-container">${dashboardOutcomeDonutContent()}</div></section>`
+  return `<section class="dashboard-executive" data-module-view="overview"><div class="dashboard-chart-row dashboard-primary-row">${dashboardFunnelContent(openOpportunities, closedOpportunities)}${dashboardGaugeContent(paidThisMonth)}</div><div class="dashboard-chart-row dashboard-insight-row">${dashboardStageNetworkContent(openOpportunities, activeStages)}${dashboardPartnerGoalContent()}${dashboardVelocityContent(openOpportunities)}</div><div class="dashboard-outcome-row" id="outcome-chart-container">${dashboardOutcomeDonutContent()}</div></section>`
 }
 
 function renderWorkspace() {
@@ -1376,7 +1426,7 @@ function renderWorkspace() {
   })
   app.querySelectorAll('.metric-card').forEach((card, index) => {
     const icons = ['▦', '↗', '✓', '◷']
-    const labels = ['EM ABERTO', 'PREVISÃO', 'REALIZADO', 'ACOMPANHAMENTO']
+    const labels = ['Funil ativo', 'Valor potencial', 'Negócios ganhos', 'Acompanhamento']
     const label = card.querySelector('span')
     const labelRow = document.createElement('div')
     labelRow.className = 'metric-label-row'
@@ -1390,8 +1440,10 @@ function renderWorkspace() {
     labelRow.append(icon, title)
     label.replaceWith(labelRow)
     const badge = document.createElement('span')
-    badge.className = `metric-badge ${index === 2 ? 'positive' : index === 3 && state.tasks.some((task) => dueByToday(task.due_at)) ? 'negative' : 'neutral'}`
-    badge.textContent = index === 3 && state.tasks.some((task) => dueByToday(task.due_at)) ? 'Prazo hoje ou vencido' : labels[index]
+    const overdue = index === 3 && state.tasks.some((task) => dueByToday(task.due_at))
+    const arrows = ['→', '↗', '↑', overdue ? '↓' : '→']
+    badge.className = `metric-badge ${index === 2 ? 'positive' : overdue ? 'negative' : 'neutral'}`
+    badge.innerHTML = `<span class="metric-badge-arrow" aria-hidden="true">${arrows[index]}</span>${overdue ? 'Prazo hoje ou vencido' : labels[index]}`
     card.append(badge)
   })
   const opportunityPills = `<div class="record-filter-bar opportunity-record-filters"><div class="record-filter-pills" role="group" aria-label="Filtrar oportunidades"><button type="button" class="filter-pill ${state.opportunityQuickFilter === 'all' ? 'active' : ''}" data-opportunity-filter="all" aria-pressed="${state.opportunityQuickFilter === 'all'}">Todos</button><button type="button" class="filter-pill ${state.opportunityQuickFilter === 'risk' ? 'active' : ''}" data-opportunity-filter="risk" aria-pressed="${state.opportunityQuickFilter === 'risk'}">Em risco / Quentes</button><button type="button" class="filter-pill ${state.opportunityQuickFilter === 'stage' ? 'active' : ''}" data-opportunity-filter="stage" aria-pressed="${state.opportunityQuickFilter === 'stage'}">Por etapa</button></div><label class="filter-stage-select" ${state.opportunityQuickFilter === 'stage' ? '' : 'hidden'}>Etapa<select id="opportunity-stage-filter"><option value="">Todas as etapas</option>${activeStages.map(([key, label]) => `<option value="${esc(key)}" ${state.opportunityStageFilter === key ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select></label><span class="filter-result-count">${openOpportunities.length} oportunidade(s)</span></div>`
@@ -1406,7 +1458,16 @@ function renderWorkspace() {
   app.querySelector('.side-nav').insertAdjacentHTML('beforeend', '<a class="nav-item" data-view="assistant" href="#assistant"><span>✦</span>Consultor IA</a>')
   app.querySelector('.side-nav').insertAdjacentHTML('beforeend', '<a class="nav-item" data-view="data" href="#data"><span>▤</span>Dados, LGPD e Backup</a>')
   app.querySelectorAll('.nav-item[data-view]').forEach((link) => {
-    const label = link.textContent.trim()
+    const icon = link.querySelector('span')
+    icon?.classList.add('nav-icon')
+    const labelNode = Array.from(link.childNodes).find((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim())
+    const label = labelNode?.textContent.trim() || link.textContent.trim()
+    if (labelNode) {
+      const labelElement = document.createElement('span')
+      labelElement.className = 'nav-label'
+      labelElement.textContent = label
+      labelNode.replaceWith(labelElement)
+    }
     link.setAttribute('aria-label', label)
     link.title = label
   })
@@ -1554,7 +1615,7 @@ function renderWorkspace() {
 
 function setupWorkspaceViews() {
   const sectionsByView = {
-    overview: ['.metric-grid', '.dashboard-charts', '.pilot-panel', '.getting-started', '.operations-alerts', '.tasks-panel', '.results-panel', '.privacy-note'],
+    overview: ['.metric-grid', '.dashboard-executive', '.pilot-panel', '.getting-started', '.operations-alerts', '.tasks-panel', '.results-panel', '.privacy-note'],
     opportunities: ['.pipeline-panel'],
     leads: ['.leads-panel'],
     contacts: ['.contacts-panel'],
