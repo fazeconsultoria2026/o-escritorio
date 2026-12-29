@@ -1397,6 +1397,9 @@ function renderWorkspace() {
       <div class="topbar-brand">
         <img src="/logo-o-escritorio.png" alt="O Escritório">
       </div>
+      <span data-page-title hidden></span>
+      <div class="side-brand" hidden></div>
+      <div class="sidebar-bottom" hidden></div>
 
       <div class="topbar-actions">
         <button type="button" class="top-tool-btn" id="open-spotlight-search" title="Busca Rápida (Ctrl+K)" aria-label="Buscar">
