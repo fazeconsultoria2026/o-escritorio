@@ -1024,3 +1024,313 @@ body{background:#faf9f6;color:#0f1e2e}
   .app-shell .partner-network-stats{gap:4px;padding-right:10px;padding-left:10px}
   .app-shell .partner-network-stats span{font-size:10px}
 }
+/* ==========================================================================
+   DESIGN SYSTEM SENIOR — PADRÃO SAAS CONTEMPORÂNEO (BASE44 + O ESCRITÓRIO)
+   ========================================================================== */
+
+:root {
+  --navy: #0F1E2E;
+  --navy-soft: #1B2E44;
+  --gold: #C8A96A;
+  --emerald: #00B85C;
+  --emerald-bg: rgba(0, 184, 92, 0.12);
+  --coral: #FF5A36;
+  --coral-bg: rgba(255, 90, 54, 0.12);
+  --glass-bg: rgba(255, 255, 255, 0.64);
+  --glass-strong: rgba(255, 255, 255, 0.85);
+  --glass-border: rgba(255, 255, 255, 0.82);
+  --shadow-soft: 0 10px 30px rgba(15, 30, 46, 0.05);
+  --shadow-hover: 0 16px 38px rgba(15, 30, 46, 0.09);
+}
+
+/* Fundo atmosférico luminoso igual ao modelo Base44 */
+.app-shell {
+  background: linear-gradient(135deg, #EFEBF7 0%, #E7F3EE 52%, #E5EDF8 100%) !important;
+  color: var(--navy) !important;
+  font-size: 14px;
+}
+
+/* Sidebar Clara Minimalista & Retrátil (sem bloco escuro pesado) */
+.sidebar {
+  background: rgba(255, 255, 255, 0.55) !important;
+  backdrop-filter: blur(18px) !important;
+  -webkit-backdrop-filter: blur(18px) !important;
+  border-right: 1px solid var(--glass-border) !important;
+  padding: 20px 12px !important;
+  transition: width 0.25s ease !important;
+  position: sticky !important;
+  top: 0 !important;
+  height: 100vh !important;
+  overflow-y: auto !important;
+}
+
+.sidebar.collapsed,
+.app-shell.sidebar-collapsed .sidebar {
+  width: 72px !important;
+  padding: 20px 8px !important;
+}
+
+/* Oculta 100% dos textos cortados quando recolhida */
+.sidebar.collapsed .side-brand > div:not(:first-child),
+.sidebar.collapsed .side-label,
+.sidebar.collapsed .org-select-label,
+.sidebar.collapsed .user-meta,
+.app-shell.sidebar-collapsed .sidebar .side-brand > div:not(:first-child),
+.app-shell.sidebar-collapsed .sidebar .side-label,
+.app-shell.sidebar-collapsed .sidebar .org-select-label,
+.app-shell.sidebar-collapsed .sidebar .user-meta {
+  display: none !important;
+}
+
+.sidebar.collapsed .nav-item,
+.app-shell.sidebar-collapsed .sidebar .nav-item {
+  font-size: 0 !important;
+  justify-content: center !important;
+  padding: 12px 0 !important;
+}
+
+.sidebar.collapsed .nav-item span,
+.sidebar.collapsed .nav-item svg,
+.app-shell.sidebar-collapsed .sidebar .nav-item span,
+.app-shell.sidebar-collapsed .sidebar .nav-item svg {
+  font-size: 18px !important;
+  width: 22px !important;
+  height: 22px !important;
+  margin: 0 !important;
+}
+
+.nav-item {
+  font-size: 13.5px !important;
+  font-weight: 500 !important;
+  color: #4A5A6A !important;
+  padding: 11px 12px !important;
+  border-radius: 12px !important;
+  transition: all 0.18s ease !important;
+}
+
+.nav-item:hover {
+  background: rgba(15, 30, 46, 0.06) !important;
+  color: var(--navy) !important;
+}
+
+.nav-item.active {
+  background: var(--navy) !important;
+  color: #FFFFFF !important;
+  font-weight: 600 !important;
+  box-shadow: 0 6px 16px rgba(15, 30, 46, 0.18) !important;
+}
+
+/* Barra superior limpa e sem engolir conteúdo */
+.topbar {
+  background: rgba(255, 255, 255, 0.45) !important;
+  backdrop-filter: blur(14px) !important;
+  border-bottom: 1px solid var(--glass-border) !important;
+  font-size: 13px !important;
+  color: #4A5A6A !important;
+  height: 64px !important;
+}
+
+.page-content {
+  padding: 32px clamp(20px, 3.5vw, 48px) !important;
+}
+
+.page-heading h1 {
+  font-size: clamp(26px, 2.8vw, 34px) !important;
+  color: var(--navy) !important;
+  letter-spacing: -0.8px !important;
+}
+
+.page-heading p:not(.eyebrow) {
+  font-size: 14px !important;
+  color: #526273 !important;
+}
+
+/* Superfície Glassmorphism em TODOS os 10 módulos */
+.metric-card,
+.pipeline-panel,
+.tasks-panel,
+.contacts-panel,
+.partners-panel,
+.reservations-panel,
+.team-panel,
+.receivables-panel,
+.payables-panel,
+.leads-panel,
+.panel,
+.card,
+.dashboard-card,
+.ai-card,
+.notebook-card,
+.agent-card {
+  background: var(--glass-bg) !important;
+  backdrop-filter: blur(16px) !important;
+  -webkit-backdrop-filter: blur(16px) !important;
+  border: 1px solid var(--glass-border) !important;
+  border-radius: 20px !important;
+  box-shadow: var(--shadow-soft) !important;
+  transition: transform 0.2s ease, box-shadow 0.2s ease !important;
+}
+
+.metric-card:hover,
+.opportunity-card:hover,
+.partner-card:hover,
+.resource-card:hover,
+.lead-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-hover) !important;
+}
+
+/* Primeiro KPI em Azul-Marinho Profundo (#0F1E2E) igual ao card escuro Base44 */
+.metric-grid .metric-card:first-child,
+.metric-card.primary-dark {
+  background: var(--navy) !important;
+  border-color: var(--navy) !important;
+  color: #FFFFFF !important;
+}
+
+.metric-grid .metric-card:first-child span,
+.metric-grid .metric-card:first-child small,
+.metric-card.primary-dark span,
+.metric-card.primary-dark small {
+  color: rgba(255, 255, 255, 0.72) !important;
+}
+
+.metric-grid .metric-card:first-child strong,
+.metric-card.primary-dark strong {
+  color: #FFFFFF !important;
+}
+
+.metric-card span {
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  color: #4A5A6A !important;
+}
+
+.metric-card strong {
+  font-size: 30px !important;
+  color: var(--navy) !important;
+  margin: 10px 0 6px !important;
+}
+
+.metric-card small {
+  font-size: 12px !important;
+  color: #64748B !important;
+}
+
+/* Legibilidade Sênior: fim das fontes microscópicas de 8px-10px */
+.panel-heading h2 {
+  font-size: 17px !important;
+  color: var(--navy) !important;
+}
+
+.panel-heading p,
+.tiny,
+.small,
+.contact-main span,
+.receivable-copy span,
+.reservation-copy span,
+.task-copy span,
+.request-copy p,
+.lead-contact,
+.lead-location,
+.lead-notes {
+  font-size: 13px !important;
+  line-height: 1.55 !important;
+  color: #4A5A6A !important;
+}
+
+.contact-main b,
+.receivable-copy b,
+.reservation-copy b,
+.task-copy b,
+.request-copy b,
+.opportunity-card h3,
+.lead-card-heading h3,
+.service-row-copy b,
+.team-member-copy b {
+  font-size: 14.5px !important;
+  color: var(--navy) !important;
+}
+
+/* Botões Modernos em Pílula / Arredondados com Contraste Real */
+.button {
+  border-radius: 12px !important;
+  padding: 10px 16px !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  transition: all 0.18s ease !important;
+}
+
+.button.primary {
+  background: var(--navy) !important;
+  color: #FFFFFF !important;
+  box-shadow: 0 4px 12px rgba(15, 30, 46, 0.18) !important;
+}
+
+.button.primary:hover:not(:disabled) {
+  background: var(--navy-soft) !important;
+  transform: translateY(-1px) !important;
+}
+
+.button.outline {
+  background: var(--glass-strong) !important;
+  border: 1px solid rgba(15, 30, 46, 0.14) !important;
+  color: var(--navy) !important;
+}
+
+.button.outline:hover:not(:disabled) {
+  background: #FFFFFF !important;
+  border-color: var(--navy) !important;
+}
+
+/* Badges e Indicadores Coloridos (Esmeralda & Coral Base44) */
+.result-badge.won,
+.billing-sufficient {
+  background: var(--emerald-bg) !important;
+  color: #008744 !important;
+  font-size: 12px !important;
+  padding: 5px 11px !important;
+}
+
+.result-badge.lost,
+.lead-temperature.hot,
+.billing-insufficient {
+  background: var(--coral-bg) !important;
+  color: #D9381E !important;
+  font-size: 12px !important;
+  padding: 5px 11px !important;
+}
+
+.lead-temperature.warm {
+  background: rgba(200, 169, 106, 0.2) !important;
+  color: #8A6A28 !important;
+  font-size: 12px !important;
+}
+
+/* Correção dos Grids do Consultor IA e Caderno da Empresa (sem encavalar) */
+.notebook-grid,
+.ai-notebook-grid,
+.agent-presets,
+.ai-actions-grid {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)) !important;
+  gap: 16px !important;
+}
+
+/* Inputs e Textareas limpos e confortáveis */
+input,
+select,
+textarea {
+  background: rgba(255, 255, 255, 0.88) !important;
+  border: 1px solid rgba(15, 30, 46, 0.14) !important;
+  border-radius: 11px !important;
+  font-size: 14px !important;
+  color: var(--navy) !important;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: var(--navy) !important;
+  box-shadow: 0 0 0 3px rgba(15, 30, 46, 0.1) !important;
+}
