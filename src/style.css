@@ -1378,3 +1378,154 @@ input, select, textarea {
   border-radius: 11px !important;
   font-size: 14px !important;
 }
+/* Logo em tamanho real no canto esquerdo da barra superior */
+.topbar-brand {
+  display: flex !important;
+  align-items: center !important;
+  min-width: 210px !important;
+}
+
+.topbar-brand img {
+  height: 56px !important;
+  width: auto !important;
+  max-width: 230px !important;
+  object-fit: contain !important;
+}
+
+/* Garante que TODOS os itens da sidebar (inclusive os injetados) escondam o texto quando recuada */
+.sidebar:not(:hover) .nav-item {
+  font-size: 0 !important;
+  justify-content: center !important;
+  width: 44px !important;
+  height: 44px !important;
+  padding: 0 !important;
+  margin: 0 auto !important;
+}
+
+.sidebar:not(:hover) .nav-item span:first-child {
+  font-size: 18px !important;
+  color: #311221 !important;
+}
+
+.sidebar:not(:hover) .nav-item.active span:first-child {
+  color: #FFFFFF !important;
+}
+
+.sidebar:hover .nav-item {
+  font-size: 14px !important;
+  justify-content: flex-start !important;
+  width: 100% !important;
+  padding: 10px 12px !important;
+  gap: 12px !important;
+}
+
+/* Modal Flutuante do Guia IA */
+.guide-dialog {
+  border-radius: 22px !important;
+  padding: 0 !important;
+  width: min(100% - 24px, 460px) !important;
+  background: #FFFFFF !important;
+  box-shadow: 0 24px 60px rgba(49, 18, 33, 0.22) !important;
+}
+
+.guide-head {
+  display: flex !important;
+  justify-content: space-between !important;
+  align-items: center !important;
+  padding: 16px 20px !important;
+  background: linear-gradient(135deg, #311221 0%, #4E1D35 100%) !important;
+  color: #FFFFFF !important;
+}
+
+.guide-head h3 {
+  margin: 4px 0 0 !important;
+  font-size: 17px !important;
+  color: #FFFFFF !important;
+}
+
+.guide-head .icon-button {
+  color: #FFFFFF !important;
+}
+
+.guide-badge {
+  font-size: 10px !important;
+  letter-spacing: 1px !important;
+  background: rgba(255, 255, 255, 0.18) !important;
+  padding: 3px 8px !important;
+  border-radius: 99px !important;
+}
+
+.guide-messages {
+  padding: 16px !important;
+  max-height: 320px !important;
+  overflow-y: auto !important;
+  display: grid !important;
+  gap: 10px !important;
+  background: #F8F5FA !important;
+}
+
+.guide-msg {
+  padding: 11px 14px !important;
+  border-radius: 14px !important;
+  font-size: 14px !important;
+  line-height: 1.5 !important;
+}
+
+.guide-msg.bot {
+  background: #FFFFFF !important;
+  color: #311221 !important;
+  border: 1px solid #EAE2EC !important;
+}
+
+.guide-msg.user {
+  background: #311221 !important;
+  color: #FFFFFF !important;
+  justify-self: end !important;
+}
+
+.guide-form {
+  display: flex !important;
+  gap: 8px !important;
+  padding: 12px 16px !important;
+  background: #FFFFFF !important;
+  border-top: 1px solid #EFEAEF !important;
+}
+
+.guide-form input {
+  flex: 1 !important;
+}
+
+/* Modernização Visual com Cores na Página Consultor IA e Caderno da Empresa */
+#assistant .panel-heading {
+  background: linear-gradient(135deg, rgba(49, 18, 33, 0.06) 0%, rgba(0, 178, 90, 0.06) 100%) !important;
+  border-radius: 18px 18px 0 0 !important;
+}
+
+#assistant .form-row,
+#assistant .notebook-grid,
+.ai-notebook-grid {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 18px !important;
+  padding: 16px !important;
+}
+
+#assistant .form-row label,
+#assistant label {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 8px !important;
+  background: rgba(255, 255, 255, 0.65) !important;
+  padding: 12px !important;
+  border-radius: 14px !important;
+  border: 1px solid rgba(49, 18, 33, 0.1) !important;
+}
+
+#assistant .button.outline {
+  border-left: 4px solid #00B25A !important;
+  background: #FFFFFF !important;
+}
+
+#assistant .button.outline:hover {
+  background: #F2FBF6 !important;
+}

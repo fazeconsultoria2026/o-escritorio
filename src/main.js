@@ -1386,9 +1386,6 @@ function renderWorkspace() {
       <a class="nav-item" data-view="team" href="#team"><span>♧</span><b>Equipe</b></a>
       <a class="nav-item" data-view="partners" href="#partners"><span>◇</span><b>Rede de parceiros</b></a>
       <a class="nav-item" data-view="reservations" href="#reservations"><span>▣</span><b>Espaços e reservas</b></a>
-      <a class="nav-item" data-view="leads" href="#leads"><span>✦</span><b>Prospecção de leads</b></a>
-      <a class="nav-item" data-view="assistant" href="#assistant"><span>◈</span><b>Consultor IA</b></a>
-      <a class="nav-item" data-view="data" href="#data"><span>⚙</span><b>Dados e LGPD</b></a>
     </nav>
   </aside>
 
@@ -1397,6 +1394,7 @@ function renderWorkspace() {
       <div class="topbar-brand">
         <img src="/logo-o-escritorio.png" alt="O Escritório">
       </div>
+
       <span data-page-title hidden></span>
       <div class="side-brand" hidden></div>
       <div class="sidebar-bottom" hidden></div>
@@ -1425,9 +1423,9 @@ function renderWorkspace() {
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
         </button>
 
-        <a href="#assistant" class="top-guide-pill" title="Abrir Consultor IA">
+        <button type="button" class="top-guide-pill" id="open-quick-guide" title="Abrir Assistente Rápido IA">
           <span>◈</span> Guia IA
-        </a>
+        </button>
 
         <div class="topbar-user">
           <div class="avatar">${esc((state.session.user.email || 'U')[0].toUpperCase())}</div>
@@ -1439,6 +1437,25 @@ function renderWorkspace() {
         </div>
       </div>
     </header>
+
+    <dialog id="quick-guide-dialog" class="guide-dialog">
+      <div class="guide-box">
+        <div class="guide-head">
+          <div>
+            <span class="guide-badge">COPILOTO O ESCRITÓRIO</span>
+            <h3>Assistente Rápido IA</h3>
+          </div>
+          <button type="button" class="icon-button" id="close-quick-guide">×</button>
+        </div>
+        <div class="guide-messages" id="guide-messages">
+          <div class="guide-msg bot">Olá! Sou o assistente rápido de <b>O Escritório</b>. Pergunte como usar qualquer módulo do sistema ou peça dicas comerciais para seus clientes e parceiros.</div>
+        </div>
+        <form id="quick-guide-form" class="guide-form">
+          <input id="quick-guide-input" type="text" required placeholder="Ex.: Como cadastrar um pacote de horas ou abordar um cliente?">
+          <button type="submit" class="button primary">Enviar</button>
+        </form>
+      </div>
+    </dialog>
 
     <dialog id="spotlight-dialog" class="spotlight-dialog">
       <div class="spotlight-box">
@@ -1461,6 +1478,7 @@ function renderWorkspace() {
     </dialog>
 
     <div class="page-content">
+
 <div class="page-heading"><div><p class="eyebrow" data-page-eyebrow>PAINEL DE OPERAÇÃO</p><h1 data-page-heading>Bom trabalho, ${esc((state.session.user.email || '').split('@')[0])}.</h1><p class="muted" data-page-description>Acompanhe o movimento de ${esc(org?.display_name || 'sua empresa')}.</p></div><button class="button primary" id="new-opportunity" ${canCreate ? '' : 'disabled'}>＋ &nbsp;Nova oportunidade</button></div>
       <div id="notice" class="notice" hidden></div><section class="metric-grid"><article class="metric-card"><span>Oportunidades abertas</span><strong>${openOpportunities.length}</strong><small>Em andamento no funil</small></article><article class="metric-card"><span>Valor potencial aberto</span><strong>${money(total)}</strong><small>Estimativa das negociações em andamento</small></article><article class="metric-card"><span>Negócios ganhos</span><strong>${wonOpportunities.length}</strong><small>${money(wonTotal)} em valor estimado</small></article><article class="metric-card accent"><span>Acompanhamentos abertos</span><strong>${state.tasks.length}</strong><small>Tarefas pendentes</small></article></section>${gettingStartedContent}${attentionContent}
       <section class="pipeline-panel" id="pipeline"><div class="panel-heading"><div><h2>Funil de oportunidades</h2><p>Etapas adaptadas para ${esc(segmentLabel(org))}; arraste os cartões ou escolha uma etapa</p></div><button class="button outline" id="refresh">Atualizar ↻</button></div><div class="pipeline-board">${grouped}</div></section>
@@ -4462,4 +4480,51 @@ document?.addEventListener('keydown', (event) => {
     spotDialog?.showModal()
     document.getElementById('spotlight-input')?.focus()
   }
+})
+document.addEventListener('click', (event) => {
+  const target = event.target instanceof Element ? event.target : null
+  if (!target) return
+  const guideDialog = document.getElementById('quick-guide-dialog')
+  if (target.closest('#open-quick-guide')) {
+    guideDialog?.showModal()
+    document.getElementById('quick-guide-input')?.focus()
+  }
+  if (target.closest('#close-quick-guide')) {
+    guideDialog?.close()
+  }
+})
+
+document.addEventListener('submit', async (event) => {
+  const form = event.target
+  if (!(form instanceof HTMLFormElement) || form.id !== 'quick-guide-form') return
+  event.preventDefault()
+  const input = document.getElementById('quick-guide-input')
+  const box = document.getElementById('guide-messages')
+  const q = input?.value.trim()
+  if (!q || !box) return
+
+  box.insertAdjacentHTML('beforeend', `<div class="guide-msg user">${q.replace(/</g, '&lt;')}</div>`)
+  input.value = ''
+  const loadId = 'guide-load-' + Date.now()
+  box.insertAdjacentHTML('beforeend', `<div class="guide-msg bot" id="${loadId}">Pensando...</div>`)
+  box.scrollTop = box.scrollHeight
+
+  try {
+    const tokenKey = Object.keys(localStorage).find((k) => k.includes('auth-token'))
+    const sessionData = tokenKey ? JSON.parse(localStorage.getItem(tokenKey) || '{}') : {}
+    const token = sessionData?.access_token || ''
+    const orgId = document.getElementById('org-select')?.value || ''
+    const res = await fetch('/api/ai-assistant', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ organizationId: orgId, action: 'custom', question: q, consent: true }),
+    })
+    const data = await res.json()
+    const el = document.getElementById(loadId)
+    if (el) el.textContent = data.text || data.error || 'Pronto! Acesse o módulo correspondente no menu lateral.'
+  } catch {
+    const el = document.getElementById(loadId)
+    if (el) el.textContent = 'Não foi possível conectar agora. Tente novamente em instantes.'
+  }
+  box.scrollTop = box.scrollHeight
 })
