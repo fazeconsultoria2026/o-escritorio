@@ -4494,6 +4494,19 @@ document.addEventListener('click', (event) => {
   }
 })
 
+document.addfunction formatAiChatHtml(raw) {
+  return String(raw || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/^#{1,4}\s*(.+)$/gm, '<strong>$1</strong>')
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*(.+?)\*/g, '<em>$1</em>')
+    .replace(/^\s*[-*•]\s+(.+)$/gm, '<div style="padding-left:12px;margin:4px 0;">• $1</div>')
+    .replace(/\n{2,}/g, '<br><br>')
+    .replace(/\n/g, '<br>')
+}
+
 document.addEventListener('submit', async (event) => {
   const form = event.target
   if (!(form instanceof HTMLFormElement) || form.id !== 'quick-guide-form') return
@@ -4506,8 +4519,22 @@ document.addEventListener('submit', async (event) => {
   box.insertAdjacentHTML('beforeend', `<div class="guide-msg user">${q.replace(/</g, '&lt;')}</div>`)
   input.value = ''
   const loadId = 'guide-load-' + Date.now()
-  box.insertAdjacentHTML('beforeend', `<div class="guide-msg bot" id="${loadId}">Pensando...</div>`)
+  box.insertAdjacentHTML('beforeend', `<div class="guide-msg bot" id="${loadId}">Analisando contexto do sistema...</div>`)
   box.scrollTop = box.scrollHeight
+
+  const notebookContext = [
+    document.querySelector('[name="services_pricing"]')?.value,
+    document.querySelector('[name="hours_address"]')?.value,
+    document.querySelector('[name="payment_methods"]')?.value,
+    document.querySelector('[name="rules_limits"]')?.value,
+  ].filter(Boolean).join(' | ')
+
+  const systemBlueprint = [
+    'Base de conhecimento O Escritório (Garanhuns/PE): Hub híbrido (Software ERP/CRM de 18 segmentos + BPO compartilhado + Coworking, Salas de Reunião, Estúdio de Podcast e Cafeteria com cadastro obrigatório + Rede de Cooperação B2B com split livre).',
+    'Módulos ativos: Visão geral (Painel Piloto e Metas), Oportunidades (Funil Kanban), Contatos (CRM), Financeiro (Pix Nativo sem taxas, Dinheiro físico, Venda Rápida Cafeteria e Contas a Pagar), Equipe, Rede de parceiros (Matching local), Espaços e reservas (Banco de horas e Voucher Check-in), Prospecção de leads (Link público/QR Code e WhatsApp BPO), Consultor IA e Dados/LGPD.',
+    notebookContext ? `Dados oficiais cadastrados na empresa: ${notebookContext}` : '',
+    `Responda de forma direta, objetiva, em português do Brasil, sem asteriscos soltos e sem enrolação, à seguinte solicitação: ${q}`,
+  ].filter(Boolean).join('\n')
 
   try {
     const tokenKey = Object.keys(localStorage).find((k) => k.includes('auth-token'))
@@ -4517,14 +4544,15 @@ document.addEventListener('submit', async (event) => {
     const res = await fetch('/api/ai-assistant', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ organizationId: orgId, action: 'custom', question: q, consent: true }),
+      body: JSON.stringify({ organizationId: orgId, action: 'custom', question: systemBlueprint.slice(0, 1180), consent: true }),
     })
     const data = await res.json()
     const el = document.getElementById(loadId)
-    if (el) el.textContent = data.text || data.error || 'Pronto! Acesse o módulo correspondente no menu lateral.'
+    if (el) el.innerHTML = formatAiChatHtml(data.text || data.error || 'Pronto! Acesse o módulo correspondente no menu lateral.')
   } catch {
     const el = document.getElementById(loadId)
     if (el) el.textContent = 'Não foi possível conectar agora. Tente novamente em instantes.'
   }
   box.scrollTop = box.scrollHeight
 })
+
