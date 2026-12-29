@@ -1765,3 +1765,60 @@ input, select, textarea {
 .sidebar:hover {
   box-shadow: 10px 8px 30px rgba(49, 18, 33, 0.08) !important;
 }
+/* ==========================================================================
+   ACABAMENTO FINAL: REMOVE TÍTULOS REPETIDOS, VIDRO SIDEBAR, LOGO 2.85X E ESPAÇO
+   ========================================================================== */
+
+/* 1. Remove os títulos repetidos das páginas (mantendo apenas os botões de ação à direita) */
+.page-heading {
+  justify-content: flex-end !important;
+  margin-bottom: 16px !important;
+  min-height: 0 !important;
+}
+
+.page-heading > div:first-child,
+.page-heading .eyebrow,
+.page-heading h1,
+.page-heading p:not(.eyebrow) {
+  display: none !important;
+}
+
+.page-heading:empty {
+  display: none !important;
+}
+
+/* 2. Barra lateral expandida com a MESMA transparência/esfumaçado da barra superior */
+.sidebar,
+.sidebar:hover {
+  background: rgba(255, 255, 255, 0.38) !important;
+  backdrop-filter: blur(24px) saturate(150%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(150%) !important;
+  border-right: 1px solid rgba(255, 255, 255, 0.55) !important;
+}
+
+/* 3. Amplia ainda mais a Logo "O Escritório" no canto esquerdo do topo */
+.topbar-brand {
+  width: 290px !important;
+  min-width: 290px !important;
+  height: 70px !important;
+  overflow: hidden !important;
+}
+
+.topbar-brand img {
+  height: 70px !important;
+  max-height: 70px !important;
+  transform: scale(2.85) !important;
+  transform-origin: left center !important;
+}
+
+/* 4. Remove o espaço vazio acima de "Consultor IA" e iguala o espaçamento de todos os itens */
+.side-nav {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 4px !important;
+}
+
+.side-nav > * {
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+}
