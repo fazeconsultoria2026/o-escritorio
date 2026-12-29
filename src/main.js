@@ -98,6 +98,12 @@ const opportunityFieldsBySegment = {
 }
 let state = { session: null, orgs: [], orgId: '', aiNotebook: {}, aiNotebookSchemaReady: false, organizationAgents: [], aiAgentSchemaReady: false, aiAgentEditorOpen: false, aiAgentEditingId: '', aiAgentNotice: '', publicPortalPartners: [], publicPortalPartnersStatus: 'loading', publicDemoSegment: 'services', publicDemoAgent: 'receptionist', organizationPixSchemaReady: false, financialHybridSchemaReady: false, publicLeadSlug: '', publicLeadSlugSchemaReady: false, dailyLeadActivity: { lead_created: 0, whatsapp_sent: 0, followup_completed: 0 }, dailyLeadActivitySchemaReady: false, pilotMetrics: null, pilotGoals: { ...pilotGoalDefaults }, pilotSchemaReady: false, partnerLocationSchemaReady: false, partnerPixSchemaReady: false, partnerMatchIndex: [], opportunities: [], tasks: [], contacts: [], contactPrivacySchemaReady: false, leads: [], leadsSchemaReady: true, leadFilters: { search: '', segment: '', source: '', temperature: '', status: '' }, receivables: [], payables: [], receivablesSchemaReady: true, payablesSchemaReady: true, members: [], invitationCode: '', services: [], publicServices: [], editingServiceId: '', partners: [], ownPartnerProfile: null, partnerRequests: [], bookableResources: [], reservations: [], reservationSchemaReady: true, spaceCreditPackages: [], spaceCreditClients: [], spaceCreditContacts: [], creditPackageSchemaReady: false, spaceContactBeneficiarySchemaReady: false, role: '', busy: false, editingContactId: '', pendingQuickSaleContact: false, quickSaleContactId: '', activeView: 'overview' }
 state.aiAgentNoticeType = 'error'
+state.sidebarCollapsed = false
+state.dashboardOutcomeMode = 'lost'
+state.opportunityQuickFilter = 'all'
+state.opportunityStageFilter = ''
+state.leadQuickFilter = 'all'
+state.leadStageFilter = ''
 let aiAssistant = { selectedRecord: null, agent: 'commercial', result: '', mode: '', history: [], busy: false }
 let aiRequestCounter = 0
 let publicAgentConversation = []
@@ -193,6 +199,12 @@ function date(value) {
 function stagesForOrg() {
   const segment = state.orgs.find((item) => item.id === state.orgId)?.segment
   return stagesBySegment[segment] || stages
+}
+function dueByToday(value) {
+  if (!value) return false
+  const today = new Date()
+  const localToday = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+  return String(value).slice(0, 10) <= localToday
 }
 function segmentLabel(segment, customSegment = '') {
   const key = typeof segment === 'object' ? segment?.segment : segment
@@ -951,7 +963,7 @@ function updateCustomSegmentField() {
 async function loadOpportunities() {
   if (!state.orgId) return
   const { data, error } = await supabase.from('opportunities')
-    .select('id,contact_id,title,stage,status,expected_value,source,next_action_at,details,created_at,contacts(display_name,company_name)')
+    .select('id,contact_id,title,stage,status,expected_value,source,next_action_at,details,loss_reason,created_at,contacts(display_name,company_name)')
     .eq('organization_id', state.orgId).order('updated_at', { ascending: false }).limit(200)
   if (error) throw error
   state.opportunities = data || []
@@ -1191,6 +1203,87 @@ async function loadPilotDashboard() {
   state.pilotSchemaReady = true
 }
 
+function dashboardGaugeContent(paidThisMonth) {
+  const realized = paidThisMonth.reduce((sum, item) => sum + Number(item.amount || 0), 0)
+  const goal = state.pilotSchemaReady ? Number(state.pilotGoals.monthly_revenue_goal) : 0
+  const percentage = goal > 0 ? Math.min(Math.round(realized / goal * 100), 100) : 0
+  return `<section class="dashboard-card dashboard-gauge-card"><div class="dashboard-card-heading"><div><p class="eyebrow">META DO MÊS</p><h2>Receita recebida</h2></div><span class="dashboard-card-icon lavender">◎</span></div><svg class="goal-gauge" viewBox="0 0 220 130" role="img" aria-label="${goal > 0 ? `${percentage}% da meta de receita mensal` : 'Meta mensal indisponível'}"><path class="goal-gauge-track" d="M 20 112 A 90 90 0 0 1 200 112" pathLength="100"/><path class="goal-gauge-value" d="M 20 112 A 90 90 0 0 1 200 112" pathLength="100" stroke-dasharray="${percentage} ${100 - percentage}"/><text class="goal-gauge-percent" x="110" y="92" text-anchor="middle">${goal > 0 ? `${percentage}%` : '—'}</text><text class="goal-gauge-caption" x="110" y="116" text-anchor="middle">${goal > 0 ? 'da meta mensal' : 'meta indisponível'}</text></svg><div class="goal-gauge-summary"><div><span>Realizado</span><b>${money(realized)}</b></div><div><span>Meta</span><b>${goal > 0 ? money(goal) : 'Não definida'}</b></div></div></section>`
+}
+
+function dashboardFunnelContent(openOpportunities, closedOpportunities) {
+  const contactCount = state.leads.filter((lead) => lead.status === 'contacted').length
+  const qualifiedCount = state.leads.filter((lead) => lead.status === 'qualified').length
+  const values = [
+    ['Leads', state.leads.length, '#7C3AED'],
+    ['Em contato', contactCount, '#8B5CF6'],
+    ['Qualificados', qualifiedCount, '#10B981'],
+    ['Oportunidades', openOpportunities.length, '#0F1E2E'],
+    ['Ganhos', closedOpportunities.filter((item) => item.status === 'won').length, '#10B981'],
+    ['Perdidos', closedOpportunities.filter((item) => item.status === 'lost').length, '#F06548'],
+  ]
+  const max = Math.max(1, ...values.map(([, value]) => value))
+  const plotTop = 24
+  const plotHeight = 158
+  const barWidth = 54
+  const gap = 43
+  const svgBars = values.map(([label, value, color], index) => {
+    const x = 35 + index * (barWidth + gap)
+    const height = value ? Math.max(4, Number(value) / max * plotHeight) : 2
+    const y = plotTop + plotHeight - height
+    return `<g class="funnel-bar-group"><text class="funnel-bar-value" x="${x + barWidth / 2}" y="${Math.max(15, y - 8)}" text-anchor="middle">${value}</text><rect x="${x}" y="${y}" width="${barWidth}" height="${height}" rx="12" fill="${color}"/><text class="funnel-bar-label" x="${x + barWidth / 2}" y="207" text-anchor="middle">${esc(label)}</text></g>`
+  }).join('')
+  const svgWidth = 35 + values.length * (barWidth + gap)
+  return `<section class="dashboard-card funnel-chart-card"><div class="dashboard-card-heading"><div><p class="eyebrow">VISÃO COMERCIAL</p><h2>Funil de vendas</h2><p>Volume atual por etapa</p></div><span class="dashboard-card-icon emerald">↗</span></div><div class="funnel-chart-scroll"><svg class="funnel-chart" viewBox="0 0 ${svgWidth} 225" role="img" aria-label="Barras com a quantidade de leads, contatos, qualificados, oportunidades, ganhos e perdas">${svgBars}</svg></div></section>`
+}
+
+function dashboardStageNetworkContent(openOpportunities, activeStages) {
+  const stageValues = activeStages.map(([key, label]) => ({
+    label,
+    value: openOpportunities.filter((item) => item.stage === key).reduce((sum, item) => sum + Number(item.expected_value || 0), 0),
+  }))
+  const maxStageValue = Math.max(1, ...stageValues.map((item) => item.value))
+  const stageRows = stageValues.map((item, index) => `<div class="horizontal-metric-row"><div><span>${esc(item.label)}</span><b>${money(item.value)}</b></div><progress class="stage-progress stage-color-${index % 5}" value="${item.value}" max="${maxStageValue}" aria-label="${esc(item.label)}: ${money(item.value)}"></progress></div>`).join('')
+  const sent = state.partnerRequests.filter((item) => item.direction === 'sent').length
+  const received = state.partnerRequests.filter((item) => item.direction === 'received').length
+  const completed = state.partnerRequests.filter((item) => item.direction === 'received' && item.status === 'completed').length
+  const networkMax = Math.max(1, sent, received)
+  const networkRows = [
+    ['Pedidos enviados', sent, '#7C3AED'],
+    ['Pedidos recebidos', received, '#8B5CF6'],
+    ['Pedidos concluídos', completed, '#10B981'],
+  ].map(([label, value, color]) => `<div class="horizontal-metric-row"><div><span>${label}</span><b>${value}</b></div><progress class="network-progress" style="--progress-color:${color}" value="${value}" max="${networkMax}" aria-label="${label}: ${value}"></progress></div>`).join('')
+  const completionRate = received ? Math.round(completed / received * 100) : 0
+  return `<section class="dashboard-card stage-network-card"><div class="dashboard-card-heading"><div><p class="eyebrow">VALOR &amp; PARCERIAS</p><h2>Etapas e rede</h2></div><span class="dashboard-card-icon emerald">⌁</span></div><div class="stage-network-columns"><section><h3>Valor em aberto por etapa</h3><div class="horizontal-metrics">${stageRows || '<p class="chart-empty">Ainda não há valores no funil.</p>'}</div></section><section><h3>Movimento da rede de parceiros</h3><div class="horizontal-metrics">${networkRows}<p class="network-completion"><b>${completionRate}%</b> dos pedidos recebidos foram concluídos</p></div></section></div></section>`
+}
+
+function dashboardOutcomeDonutContent(mode = state.dashboardOutcomeMode) {
+  const closed = state.opportunities.filter((item) => item.status === (mode === 'won' ? 'won' : 'lost'))
+  const groups = new Map()
+  closed.forEach((item) => {
+    const reason = mode === 'won'
+      ? (stagesForOrg().find(([key]) => key === item.stage)?.[1] || 'Etapa registrada')
+      : String(item.loss_reason || '').trim() || 'Motivo não informado'
+    groups.set(reason, (groups.get(reason) || 0) + 1)
+  })
+  const entries = [...groups.entries()].sort((a, b) => b[1] - a[1])
+  const total = entries.reduce((sum, [, count]) => sum + count, 0)
+  const colors = ['#10B981', '#7C3AED', '#F06548', '#38BDF8', '#F59E0B', '#64748B']
+  const circumference = 2 * Math.PI * 48
+  let offset = 0
+  const segments = entries.map(([label, count], index) => {
+    const length = total ? count / total * circumference : 0
+    const circle = `<circle class="outcome-donut-segment" cx="60" cy="60" r="48" fill="none" stroke="${colors[index % colors.length]}" stroke-width="17" stroke-dasharray="${length} ${circumference - length}" stroke-dashoffset="${-offset}"/>`
+    offset += length
+    return { label, count, color: colors[index % colors.length], circle }
+  })
+  const legend = segments.map(({ label, count, color }) => `<li><span style="--legend-color:${color}"></span><b>${esc(label)}</b><small>${total ? Math.round(count / total * 100) : 0}% · ${count}</small></li>`).join('')
+  return `<section class="dashboard-card outcome-chart-card"><div class="dashboard-card-heading"><div><p class="eyebrow">RESULTADOS REGISTRADOS</p><h2>Ganhos vs. perdidos</h2></div><span class="dashboard-card-icon coral">◔</span></div><div class="outcome-toggle" role="group" aria-label="Escolher resultados para detalhar"><button type="button" class="${mode === 'won' ? 'active' : ''}" data-outcome-mode="won" aria-pressed="${mode === 'won'}">Ganhos</button><button type="button" class="${mode === 'lost' ? 'active' : ''}" data-outcome-mode="lost" aria-pressed="${mode === 'lost'}">Perdidos</button></div><div class="outcome-chart-content"><div class="outcome-donut-wrap"><svg class="outcome-donut" viewBox="0 0 120 120" role="img" aria-label="${total} oportunidades ${mode === 'won' ? 'ganhas agrupadas por etapa final' : 'perdidas agrupadas por motivo'}"><circle class="outcome-donut-track" cx="60" cy="60" r="48" fill="none" stroke-width="17"/>${segments.map((segment) => segment.circle).join('')}<text x="60" y="59" text-anchor="middle">${total}</text><text class="outcome-donut-caption" x="60" y="75" text-anchor="middle">${mode === 'won' ? 'ganhos' : 'perdidos'}</text></svg></div>${total ? `<ul class="outcome-legend">${legend}</ul>` : `<p class="chart-empty">Ainda não há oportunidades ${mode === 'won' ? 'ganhas' : 'perdidas'} para detalhar.</p>`}</div><p class="outcome-chart-note">${mode === 'won' ? 'Ganhos agrupados pela etapa registrada ao encerrar.' : 'Perdas agrupadas pelo motivo informado no encerramento.'}</p></section>`
+}
+
+function dashboardChartsContent(openOpportunities, closedOpportunities, activeStages, paidThisMonth) {
+  return `<section class="dashboard-charts" data-module-view="overview">${dashboardGaugeContent(paidThisMonth)}${dashboardFunnelContent(openOpportunities, closedOpportunities)}${dashboardStageNetworkContent(openOpportunities, activeStages)}<div id="outcome-chart-container">${dashboardOutcomeDonutContent()}</div></section>`
+}
+
 function renderWorkspace() {
   const org = state.orgs.find((item) => item.id === state.orgId)
   const canCreate = ['owner', 'admin', 'member'].includes(state.role)
@@ -1221,7 +1314,6 @@ function renderWorkspace() {
   ]
   const setupProgress = gettingStartedSteps.filter((step) => step.done).length
   const gettingStartedContent = `<section class="getting-started" data-module-view="overview"><div class="getting-started-heading"><div><p class="eyebrow">CONFIGURAÇÃO INICIAL</p><h2>Prepare seu espaço de trabalho</h2><p>Quatro passos para começar a organizar a operação da empresa.</p></div><b>${setupProgress} de ${gettingStartedSteps.length}</b></div><div class="getting-started-grid">${gettingStartedSteps.map((step, index) => `<article class="getting-started-step ${step.done ? 'complete' : ''}"><span class="step-marker">${step.done ? '✓' : index + 1}</span><div><b>${esc(step.title)}</b><span>${esc(step.description)}</span></div><button type="button" class="button quiet getting-started-open" data-view="${step.view}">${step.done ? 'Revisar' : 'Abrir'}</button></article>`).join('')}</div></section>`
-  const dueByToday = (value) => Boolean(value && String(value).slice(0, 10) <= localToday)
   const attentionItems = [
     { title: 'Acompanhamentos vencidos ou para hoje', count: state.tasks.filter((item) => dueByToday(item.due_at)).length, description: 'Tarefas abertas com prazo até hoje.', view: 'overview' },
     { title: 'Follow-ups comerciais para hoje', count: openOpportunities.filter((item) => dueByToday(item.next_action_at)).length, description: 'Oportunidades com próximo contato vencido ou marcado para hoje.', view: 'opportunities' },
@@ -1269,10 +1361,55 @@ function renderWorkspace() {
     <dialog id="organization-create-dialog"><form id="organization-create-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">ESPAÇO DE TRABALHO</p><h2>Nova organização</h2></div><button type="button" class="icon-button" id="close-organization-create" aria-label="Fechar">×</button></div><div id="organization-create-notice" class="notice" hidden></div><label>Nome da empresa ou atividade<input name="name" required minlength="2" maxlength="120" placeholder="Ex.: Faze Consultoria"></label><label>Segmento<select name="segment" id="organization-create-segment">${segments.map(([key, label]) => `<option value="${esc(key)}">${esc(label)}</option>`).join('')}</select></label><label id="organization-create-custom-segment-field" hidden>Nome do novo segmento<input name="custom_segment" maxlength="80" placeholder="Ex.: Fotografia e produção audiovisual"></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-organization-create">Cancelar</button><button class="button primary" type="submit">Criar organização</button></div></form></dialog>
     <dialog id="service-dialog"><form id="service-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CATÁLOGO DA ORGANIZAÇÃO</p><h2 id="service-dialog-title">Adicionar serviço</h2></div><button type="button" class="icon-button" id="close-service" aria-label="Fechar">×</button></div><div id="service-notice" class="notice" hidden></div><label>Nome do serviço<input name="name" required maxlength="160" placeholder="Ex.: Consultoria para abertura de empresa"></label><label>Descrição<textarea name="description" rows="4" maxlength="1000" placeholder="Explique o que está incluído e para quem é indicado"></textarea></label><label>Preço inicial (opcional)<input name="price_from" type="number" min="0" step="0.01" placeholder="0,00"></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-service">Cancelar</button><button class="button primary" type="submit">Salvar serviço</button></div></form></dialog>`
   app.querySelector('.metric-grid').insertAdjacentHTML('afterend', pilotDashboardContent())
+  app.querySelector('.metric-grid').insertAdjacentHTML('afterend', dashboardChartsContent(openOpportunities, closedOpportunities, activeStages, paidThisMonth))
+  const shell = app.querySelector('.app-shell')
+  shell.classList.toggle('sidebar-collapsed', state.sidebarCollapsed)
+  const sideBrand = app.querySelector('.side-brand')
+  sideBrand.insertAdjacentHTML('beforeend', '<button type="button" class="sidebar-toggle" id="sidebar-toggle" aria-label="Recolher menu" aria-expanded="true" title="Recolher menu"><span aria-hidden="true">‹</span></button>')
+  app.querySelector('#sidebar-toggle').addEventListener('click', (event) => {
+    state.sidebarCollapsed = !state.sidebarCollapsed
+    shell.classList.toggle('sidebar-collapsed', state.sidebarCollapsed)
+    event.currentTarget.setAttribute('aria-expanded', String(!state.sidebarCollapsed))
+    event.currentTarget.setAttribute('aria-label', state.sidebarCollapsed ? 'Expandir menu' : 'Recolher menu')
+    event.currentTarget.title = state.sidebarCollapsed ? 'Expandir menu' : 'Recolher menu'
+    event.currentTarget.querySelector('span').textContent = state.sidebarCollapsed ? '›' : '‹'
+  })
+  app.querySelectorAll('.metric-card').forEach((card, index) => {
+    const icons = ['▦', '↗', '✓', '◷']
+    const labels = ['EM ABERTO', 'PREVISÃO', 'REALIZADO', 'ACOMPANHAMENTO']
+    const label = card.querySelector('span')
+    const labelRow = document.createElement('div')
+    labelRow.className = 'metric-label-row'
+    const icon = document.createElement('span')
+    icon.className = `metric-icon metric-icon-${index}`
+    icon.setAttribute('aria-hidden', 'true')
+    icon.textContent = icons[index]
+    const title = document.createElement('span')
+    title.className = 'metric-title'
+    title.textContent = label.textContent
+    labelRow.append(icon, title)
+    label.replaceWith(labelRow)
+    const badge = document.createElement('span')
+    badge.className = `metric-badge ${index === 2 ? 'positive' : index === 3 && state.tasks.some((task) => dueByToday(task.due_at)) ? 'negative' : 'neutral'}`
+    badge.textContent = index === 3 && state.tasks.some((task) => dueByToday(task.due_at)) ? 'Prazo hoje ou vencido' : labels[index]
+    card.append(badge)
+  })
+  const opportunityPills = `<div class="record-filter-bar opportunity-record-filters"><div class="record-filter-pills" role="group" aria-label="Filtrar oportunidades"><button type="button" class="filter-pill ${state.opportunityQuickFilter === 'all' ? 'active' : ''}" data-opportunity-filter="all" aria-pressed="${state.opportunityQuickFilter === 'all'}">Todos</button><button type="button" class="filter-pill ${state.opportunityQuickFilter === 'risk' ? 'active' : ''}" data-opportunity-filter="risk" aria-pressed="${state.opportunityQuickFilter === 'risk'}">Em risco / Quentes</button><button type="button" class="filter-pill ${state.opportunityQuickFilter === 'stage' ? 'active' : ''}" data-opportunity-filter="stage" aria-pressed="${state.opportunityQuickFilter === 'stage'}">Por etapa</button></div><label class="filter-stage-select" ${state.opportunityQuickFilter === 'stage' ? '' : 'hidden'}>Etapa<select id="opportunity-stage-filter"><option value="">Todas as etapas</option>${activeStages.map(([key, label]) => `<option value="${esc(key)}" ${state.opportunityStageFilter === key ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select></label><span class="filter-result-count">${openOpportunities.length} oportunidade(s)</span></div>`
+  app.querySelector('.pipeline-panel .panel-heading').insertAdjacentHTML('afterend', opportunityPills)
+  const leadFilters = app.querySelector('.leads-panel .lead-filters')
+  if (leadFilters) {
+    const leadPills = `<div class="record-filter-bar lead-quick-filters"><div class="record-filter-pills" role="group" aria-label="Filtrar leads"><button type="button" class="filter-pill ${state.leadQuickFilter === 'all' ? 'active' : ''}" data-lead-filter="all" aria-pressed="${state.leadQuickFilter === 'all'}">Todos</button><button type="button" class="filter-pill ${state.leadQuickFilter === 'hot' ? 'active' : ''}" data-lead-filter="hot" aria-pressed="${state.leadQuickFilter === 'hot'}">Em risco / Quentes</button><button type="button" class="filter-pill ${state.leadQuickFilter === 'stage' ? 'active' : ''}" data-lead-filter="stage" aria-pressed="${state.leadQuickFilter === 'stage'}">Por etapa</button></div><label class="filter-stage-select" ${state.leadQuickFilter === 'stage' ? '' : 'hidden'}>Etapa<select id="lead-quick-stage-filter"><option value="">Todas as etapas</option>${leadStatuses.map(([key, label]) => `<option value="${key}" ${state.leadStageFilter === key ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select></label></div>`
+    leadFilters.insertAdjacentHTML('beforebegin', leadPills)
+  }
   app.querySelector('.own-profile-note').insertAdjacentHTML('afterend', partnerRecommendationPanel())
   app.querySelector('.side-nav').insertAdjacentHTML('beforeend', '<a class="nav-item" data-view="leads" href="#leads"><span>◎</span>Prospecção de Leads</a>')
   app.querySelector('.side-nav').insertAdjacentHTML('beforeend', '<a class="nav-item" data-view="assistant" href="#assistant"><span>✦</span>Consultor IA</a>')
   app.querySelector('.side-nav').insertAdjacentHTML('beforeend', '<a class="nav-item" data-view="data" href="#data"><span>▤</span>Dados, LGPD e Backup</a>')
+  app.querySelectorAll('.nav-item[data-view]').forEach((link) => {
+    const label = link.textContent.trim()
+    link.setAttribute('aria-label', label)
+    link.title = label
+  })
   app.querySelector('.page-content').insertAdjacentHTML('beforeend', aiAssistantPanelContent())
   app.insertAdjacentHTML('beforeend', leadDialogsContent())
   app.insertAdjacentHTML('beforeend', leadMatchingDialogContent())
@@ -1417,7 +1554,7 @@ function renderWorkspace() {
 
 function setupWorkspaceViews() {
   const sectionsByView = {
-    overview: ['.metric-grid', '.pilot-panel', '.getting-started', '.operations-alerts', '.tasks-panel', '.results-panel', '.privacy-note'],
+    overview: ['.metric-grid', '.dashboard-charts', '.pilot-panel', '.getting-started', '.operations-alerts', '.tasks-panel', '.results-panel', '.privacy-note'],
     opportunities: ['.pipeline-panel'],
     leads: ['.leads-panel'],
     contacts: ['.contacts-panel'],
@@ -1431,7 +1568,63 @@ function setupWorkspaceViews() {
   for (const [view, selectors] of Object.entries(sectionsByView)) {
     for (const selector of selectors) app.querySelectorAll(selector).forEach((section) => { section.dataset.moduleView = view })
   }
+  setupDashboardChartInteractions()
+  setupOpportunityFilters()
   applyWorkspaceView(workspaceViewFromHash(), { scrollToTop: false })
+}
+
+function setupDashboardChartInteractions() {
+  const container = app.querySelector('#outcome-chart-container')
+  container?.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-outcome-mode]')
+    if (!button) return
+    state.dashboardOutcomeMode = button.dataset.outcomeMode
+    container.innerHTML = dashboardOutcomeDonutContent()
+  })
+}
+
+function setupOpportunityFilters() {
+  const filters = app.querySelector('.opportunity-record-filters')
+  if (!filters) return
+  filters.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-opportunity-filter]')
+    if (!button) return
+    state.opportunityQuickFilter = button.dataset.opportunityFilter
+    updateOpportunityFilters()
+  })
+  filters.querySelector('#opportunity-stage-filter').addEventListener('change', (event) => {
+    state.opportunityStageFilter = event.currentTarget.value
+    state.opportunityQuickFilter = 'stage'
+    updateOpportunityFilters()
+  })
+  updateOpportunityFilters()
+}
+
+function updateOpportunityFilters() {
+  const filters = app.querySelector('.opportunity-record-filters')
+  if (!filters) return
+  const stageSelect = filters.querySelector('#opportunity-stage-filter')
+  const stageLabel = filters.querySelector('.filter-stage-select')
+  stageLabel.hidden = state.opportunityQuickFilter !== 'stage'
+  filters.querySelectorAll('[data-opportunity-filter]').forEach((button) => {
+    const active = button.dataset.opportunityFilter === state.opportunityQuickFilter
+    button.classList.toggle('active', active)
+    button.setAttribute('aria-pressed', String(active))
+  })
+  let visibleCount = 0
+  app.querySelectorAll('.stage-column').forEach((column) => {
+    let columnCount = 0
+    column.querySelectorAll('.opportunity-card').forEach((card) => {
+      const matchesRisk = state.opportunityQuickFilter !== 'risk' || card.dataset.risk === 'true'
+      const matchesStage = state.opportunityQuickFilter !== 'stage' || !stageSelect.value || column.dataset.stage === stageSelect.value
+      card.hidden = !matchesRisk || !matchesStage
+      if (!card.hidden) columnCount += 1
+    })
+    column.hidden = state.opportunityQuickFilter !== 'all' && columnCount === 0
+    visibleCount += columnCount
+  })
+  const count = filters.querySelector('.filter-result-count')
+  if (count) count.textContent = `${visibleCount} oportunidade(s)`
 }
 
 function setupLeadInteractions(canCreate) {
@@ -1467,6 +1660,18 @@ function setupLeadInteractions(canCreate) {
 
   const search = document.querySelector('#lead-filter-search')
   if (search) search.addEventListener('input', updateLeadFilters)
+  const leadQuickFilters = app.querySelector('.lead-quick-filters')
+  leadQuickFilters?.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-lead-filter]')
+    if (!button) return
+    state.leadQuickFilter = button.dataset.leadFilter
+    updateLeadFilters()
+  })
+  leadQuickFilters?.querySelector('#lead-quick-stage-filter').addEventListener('change', (event) => {
+    state.leadStageFilter = event.currentTarget.value
+    state.leadQuickFilter = 'stage'
+    updateLeadFilters()
+  })
   document.querySelectorAll('#lead-filter-segment, #lead-filter-source, #lead-filter-temperature, #lead-filter-status')
     .forEach((select) => select.addEventListener('change', updateLeadFilters))
 
@@ -2564,8 +2769,11 @@ async function processCheckInFromUrl() {
 function opportunityCard(item) {
   const contact = item.contacts?.company_name || item.contacts?.display_name || 'Contato'
   const editable = ['owner', 'admin', 'member'].includes(state.role)
-  const stageOptions = stagesForOrg().map(([key, label]) => `<option value="${key}" ${key === item.stage ? 'selected' : ''}>${label}</option>`).join('')
-  return `<article class="opportunity-card" draggable="${editable}" data-id="${item.id}"><div class="card-top"><span class="source-dot"></span><span>${esc(item.source || 'Origem não informada')}</span></div><h3>${esc(item.title)}</h3><p>${esc(contact)}</p>${opportunityDetailsSummary(item.details)}<div class="card-bottom"><b>${money(item.expected_value)}</b><span>${date(item.next_action_at)}</span></div><label class="stage-mover">Etapa<select class="stage-select" data-id="${item.id}" aria-label="Mover ${esc(item.title)} para outra etapa" ${editable ? '' : 'disabled'}>${stageOptions}</select></label><button class="task-add-button add-task" data-id="${item.id}" ${editable ? '' : 'disabled'}>＋ Adicionar acompanhamento</button><button class="outcome-link record-outcome" data-id="${item.id}" ${editable ? '' : 'disabled'}>Registrar como ganha ou perdida</button><button type="button" class="button outline ai-generate" data-record-type="opportunity" data-id="${item.id}">Gerar com IA</button></article>`
+  const activeStages = stagesForOrg()
+  const stageOptions = activeStages.map(([key, label]) => `<option value="${key}" ${key === item.stage ? 'selected' : ''}>${label}</option>`).join('')
+  const stageIndex = activeStages.findIndex(([key]) => key === item.stage)
+  const progress = activeStages.length > 1 && stageIndex >= 0 ? Math.round((stageIndex + 1) / activeStages.length * 100) : stageIndex === 0 ? 100 : 0
+  return `<article class="opportunity-card" draggable="${editable}" data-id="${item.id}" data-risk="${dueByToday(item.next_action_at)}"><div class="card-top"><span class="source-dot"></span><span>${esc(item.source || 'Origem não informada')}</span><span class="opportunity-stage-badge">${esc(activeStages.find(([key]) => key === item.stage)?.[1] || 'Etapa')}</span></div><h3>${esc(item.title)}</h3><p>${esc(contact)}</p>${opportunityDetailsSummary(item.details)}<div class="card-bottom"><b>${money(item.expected_value)}</b><span>${date(item.next_action_at)}</span></div><div class="opportunity-progress"><div><span>Progresso da etapa</span><b>${progress}%</b></div><progress value="${progress}" max="100" aria-label="Progresso da etapa: ${progress}%"></progress></div><label class="stage-mover">Etapa<select class="stage-select" data-id="${item.id}" aria-label="Mover ${esc(item.title)} para outra etapa" ${editable ? '' : 'disabled'}>${stageOptions}</select></label><button class="task-add-button add-task" data-id="${item.id}" ${editable ? '' : 'disabled'}>＋ Adicionar acompanhamento</button><button class="outcome-link record-outcome" data-id="${item.id}" ${editable ? '' : 'disabled'}>Registrar como ganha ou perdida</button><button type="button" class="button outline ai-generate" data-record-type="opportunity" data-id="${item.id}">Gerar com IA</button></article>`
 }
 function opportunityDetailsSummary(details = {}) {
   const labels = new Map(Object.values(opportunityFieldsBySegment).flat().map(([name, label]) => [name, label]))
@@ -2805,18 +3013,22 @@ function filteredLeads() {
       && (!state.leadFilters.source || lead.source === state.leadFilters.source)
       && (!state.leadFilters.temperature || lead.temperature === state.leadFilters.temperature)
       && (!state.leadFilters.status || lead.status === state.leadFilters.status)
+      && (state.leadQuickFilter !== 'stage' || !state.leadStageFilter || lead.status === state.leadStageFilter)
+      && (state.leadQuickFilter !== 'hot' || lead.temperature === 'hot' || lead.status === 'qualified')
   })
 }
 function leadCard(lead, canCreate) {
   const terminal = ['forwarded', 'converted'].includes(lead.status)
   const statusLabel = leadStatuses.find(([key]) => key === lead.status)?.[1] || lead.status
+  const progressStages = ['new', 'contacted', 'qualified', 'converted']
+  const progress = lead.status === 'forwarded' ? 100 : lead.status === 'discarded' ? 0 : Math.round(Math.max(0, progressStages.indexOf(lead.status)) / (progressStages.length - 1) * 100)
   const sourceLabel = leadSources.find(([key]) => key === lead.source)?.[1] || lead.source
   const statusOptions = leadStatuses.filter(([key]) => !['forwarded', 'converted'].includes(key))
     .map(([key, label]) => `<option value="${key}" ${lead.status === key ? 'selected' : ''}>${label}</option>`).join('')
   const temperatureOptions = leadTemperatures
     .map(([key, label]) => `<option value="${key}" ${lead.temperature === key ? 'selected' : ''}>${label}</option>`).join('')
-  return `<article class="lead-card">
-    <div class="lead-card-main"><div class="lead-card-heading"><div><h3>${esc(lead.name)}</h3><span>${esc(lead.company_name || leadSegmentLabel(lead))}</span></div><span class="lead-temperature ${esc(lead.temperature)}">${leadTemperatures.find(([key]) => key === lead.temperature)?.[1] || 'Morno'}</span></div>
+  return `<article class="lead-card" data-lead-temperature="${esc(lead.temperature)}" data-lead-status="${esc(lead.status)}">
+    <div class="lead-card-main"><div class="lead-card-heading"><div><h3>${esc(lead.name)}</h3><span>${esc(lead.company_name || leadSegmentLabel(lead))}</span></div><span class="lead-temperature ${esc(lead.temperature)}">${leadTemperatures.find(([key]) => key === lead.temperature)?.[1] || 'Morno'}</span></div><span class="lead-status-chip status-${esc(lead.status)}">${esc(statusLabel)}</span><div class="lead-card-progress"><div><span>Jornada do lead</span><b>${progress}%</b></div><progress value="${progress}" max="100" aria-label="Progresso da jornada do lead: ${progress}%"></progress></div>
     <p class="lead-contact">${[lead.phone, lead.email].filter(Boolean).map(esc).join(' · ') || 'Sem telefone ou e-mail registrado'}</p>
     <p class="lead-location">${esc(lead.city)}, ${esc(lead.state)} · ${esc(leadSegmentLabel(lead))} · ${esc(sourceLabel)}</p>
     ${lead.notes ? `<p class="lead-notes">${esc(lead.notes)}</p>` : ''}
@@ -3829,6 +4041,15 @@ function updateLeadFilters() {
   if (list) list.innerHTML = filteredLeads().map((lead) => leadCard(lead, canManageLeads())).join('') || '<div class="tasks-empty">Nenhum lead corresponde aos filtros.</div>'
   const count = document.querySelector('#lead-filter-count')
   if (count) count.textContent = `${filteredLeads().length} lead(s)`
+  const quickFilters = app.querySelector('.lead-quick-filters')
+  if (quickFilters) {
+    quickFilters.querySelector('.filter-stage-select').hidden = state.leadQuickFilter !== 'stage'
+    quickFilters.querySelectorAll('[data-lead-filter]').forEach((button) => {
+      const active = button.dataset.leadFilter === state.leadQuickFilter
+      button.classList.toggle('active', active)
+      button.setAttribute('aria-pressed', String(active))
+    })
+  }
 }
 async function updateLeadField(leadId, field, value) {
   if (!canManageLeads()) return message('Sua conta não tem permissão para atualizar leads.')
