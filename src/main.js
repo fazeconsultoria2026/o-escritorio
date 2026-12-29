@@ -1374,8 +1374,91 @@ function renderWorkspace() {
   ].filter((item) => item.count > 0)
   const attentionContent = `<section class="operations-alerts" data-module-view="overview"><div class="panel-heading"><div><h2>Pendências da operação</h2><p>Itens que precisam de acompanhamento</p></div><span>${attentionItems.reduce((sum, item) => sum + item.count, 0)} pendência(s)</span></div>${attentionItems.length ? `<div class="operations-alert-grid">${attentionItems.map((item) => `<article class="operations-alert"><div class="operations-alert-count">${item.count}</div><div class="operations-alert-copy"><b>${esc(item.title)}</b><span>${esc(item.description)}</span></div><button type="button" class="button outline operations-alert-open" data-view="${item.view}">Abrir</button></article>`).join('')}</div>` : '<div class="operations-clear"><span>✓</span><div><b>Nenhuma pendência urgente</b><small>Não há itens vencidos ou aguardando resposta agora.</small></div></div>'}</section>`
   app.innerHTML = `
-    <div class="app-shell"><aside class="sidebar"><div class="side-brand"><img class="sidebar-logo" src="/logo-o-escritorio.png" alt="O Escritório"></div><div class="side-label">ESPAÇO DE TRABALHO</div><label class="org-select-label"><select id="org-select">${organizations}</select></label><nav class="side-nav"><a class="nav-item" data-view="overview" href="#overview"><span>▦</span>Visão geral</a><a class="nav-item" data-view="opportunities" href="#pipeline"><span>◉</span>Oportunidades</a><a class="nav-item" data-view="contacts" href="#contacts"><span>♙</span>Contatos</a><a class="nav-item" data-view="finance" href="#finance"><span>R$</span>Financeiro</a><a class="nav-item" data-view="team" href="#team"><span>♧</span>Equipe</a><a class="nav-item" data-view="partners" href="#partners"><span>◇</span>Rede de parceiros</a><a class="nav-item" data-view="reservations" href="#reservations"><span>▣</span>Espaços e reservas</a></nav><div class="sidebar-bottom"><div class="avatar">${esc((state.session.user.email || 'U')[0].toUpperCase())}</div><div class="user-meta"><b>${esc(state.session.user.email)}</b><span>${esc(state.role)}</span></div><button id="logout" class="icon-button" aria-label="Sair">↗</button></div></aside>
-    <main class="main-content"><header class="topbar"><span>Início <b>/</b> <span data-page-title>Visão geral</span></span><span class="location">◉ &nbsp; GARANHUNS, PE</span></header><div class="page-content"><div class="page-heading"><div><p class="eyebrow" data-page-eyebrow>PAINEL DE OPERAÇÃO</p><h1 data-page-heading>Bom trabalho, ${esc((state.session.user.email || '').split('@')[0])}.</h1><p class="muted" data-page-description>Acompanhe o movimento de ${esc(org?.display_name || 'sua empresa')}.</p></div><button class="button primary" id="new-opportunity" ${canCreate ? '' : 'disabled'}>＋ &nbsp;Nova oportunidade</button></div>
+    <div class="app-shell">
+  <aside class="sidebar">
+    <div class="side-label">ESPAÇO DE TRABALHO</div>
+    <label class="org-select-label"><select id="org-select">${organizations}</select></label>
+    <nav class="side-nav">
+      <a class="nav-item" data-view="overview" href="#overview"><span>▦</span><b>Visão geral</b></a>
+      <a class="nav-item" data-view="opportunities" href="#pipeline"><span>◉</span><b>Oportunidades</b></a>
+      <a class="nav-item" data-view="contacts" href="#contacts"><span>♙</span><b>Contatos</b></a>
+      <a class="nav-item" data-view="finance" href="#finance"><span>R$</span><b>Financeiro</b></a>
+      <a class="nav-item" data-view="team" href="#team"><span>♧</span><b>Equipe</b></a>
+      <a class="nav-item" data-view="partners" href="#partners"><span>◇</span><b>Rede de parceiros</b></a>
+      <a class="nav-item" data-view="reservations" href="#reservations"><span>▣</span><b>Espaços e reservas</b></a>
+      <a class="nav-item" data-view="leads" href="#leads"><span>✦</span><b>Prospecção de leads</b></a>
+      <a class="nav-item" data-view="assistant" href="#assistant"><span>◈</span><b>Consultor IA</b></a>
+      <a class="nav-item" data-view="data" href="#data"><span>⚙</span><b>Dados e LGPD</b></a>
+    </nav>
+  </aside>
+
+  <main class="main-content">
+    <header class="topbar">
+      <div class="topbar-brand">
+        <img src="/logo-o-escritorio.png" alt="O Escritório">
+      </div>
+
+      <div class="topbar-actions">
+        <button type="button" class="top-tool-btn" id="open-spotlight-search" title="Busca Rápida (Ctrl+K)" aria-label="Buscar">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        </button>
+
+        <div class="top-notif-wrap">
+          <button type="button" class="top-tool-btn" id="toggle-notifications" title="Notificações e Alertas" aria-label="Notificações">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            ${(state.tasks.length + openReceivables.length) > 0 ? `<span class="notif-dot">${state.tasks.length + openReceivables.length}</span>` : ''}
+          </button>
+          <div class="notif-dropdown" id="notif-dropdown" hidden>
+            <div class="notif-head"><b>Central de Avisos</b><span>${state.tasks.length + openReceivables.length} pendente(s)</span></div>
+            <div class="notif-body">
+              <p><b>${state.tasks.length}</b> tarefa(s) de acompanhamento em aberto</p>
+              <p><b>${openReceivables.length}</b> cobrança(s) aguardando recebimento</p>
+              <p><b>${openOpportunities.length}</b> oportunidade(s) ativas no funil</p>
+            </div>
+          </div>
+        </div>
+
+        <button type="button" class="top-tool-btn" id="toggle-fullscreen" title="Expandir Tela Cheia" aria-label="Tela Cheia">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+        </button>
+
+        <a href="#assistant" class="top-guide-pill" title="Abrir Consultor IA">
+          <span>◈</span> Guia IA
+        </a>
+
+        <div class="topbar-user">
+          <div class="avatar">${esc((state.session.user.email || 'U')[0].toUpperCase())}</div>
+          <div class="user-meta">
+            <b>${esc(state.session.user.email)}</b>
+            <span>${esc(state.role)}</span>
+          </div>
+          <button id="logout" class="top-tool-btn" title="Sair da conta" aria-label="Sair">↗</button>
+        </div>
+      </div>
+    </header>
+
+    <dialog id="spotlight-dialog" class="spotlight-dialog">
+      <div class="spotlight-box">
+        <div class="spotlight-input-row">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="spotlight-input" type="search" placeholder="Ir para módulo, buscar contato ou oportunidade..." autocomplete="off">
+          <button type="button" class="icon-button" id="close-spotlight">×</button>
+        </div>
+        <div class="spotlight-results" id="spotlight-results">
+          <a href="#overview" class="spot-item" data-close-spot><b>Visão geral</b><span>Painel executivo e indicadores</span></a>
+          <a href="#pipeline" class="spot-item" data-close-spot><b>Oportunidades</b><span>Funil comercial e negociações</span></a>
+          <a href="#contacts" class="spot-item" data-close-spot><b>Contatos</b><span>Agenda de clientes e empresas</span></a>
+          <a href="#finance" class="spot-item" data-close-spot><b>Financeiro</b><span>Pix nativo, vendas rápidas e contas</span></a>
+          <a href="#reservations" class="spot-item" data-close-spot><b>Espaços e reservas</b><span>Salas, estúdio e banco de horas</span></a>
+          <a href="#partners" class="spot-item" data-close-spot><b>Rede de parceiros</b><span>Ecossistema e pedidos de serviço</span></a>
+          <a href="#leads" class="spot-item" data-close-spot><b>Prospecção de leads</b><span>Captação e roteiros WhatsApp</span></a>
+          <a href="#assistant" class="spot-item" data-close-spot><b>Consultor IA</b><span>Agentes especialistas e Caderno da Empresa</span></a>
+        </div>
+      </div>
+    </dialog>
+
+    <div class="page-content">
+<div class="page-heading"><div><p class="eyebrow" data-page-eyebrow>PAINEL DE OPERAÇÃO</p><h1 data-page-heading>Bom trabalho, ${esc((state.session.user.email || '').split('@')[0])}.</h1><p class="muted" data-page-description>Acompanhe o movimento de ${esc(org?.display_name || 'sua empresa')}.</p></div><button class="button primary" id="new-opportunity" ${canCreate ? '' : 'disabled'}>＋ &nbsp;Nova oportunidade</button></div>
       <div id="notice" class="notice" hidden></div><section class="metric-grid"><article class="metric-card"><span>Oportunidades abertas</span><strong>${openOpportunities.length}</strong><small>Em andamento no funil</small></article><article class="metric-card"><span>Valor potencial aberto</span><strong>${money(total)}</strong><small>Estimativa das negociações em andamento</small></article><article class="metric-card"><span>Negócios ganhos</span><strong>${wonOpportunities.length}</strong><small>${money(wonTotal)} em valor estimado</small></article><article class="metric-card accent"><span>Acompanhamentos abertos</span><strong>${state.tasks.length}</strong><small>Tarefas pendentes</small></article></section>${gettingStartedContent}${attentionContent}
       <section class="pipeline-panel" id="pipeline"><div class="panel-heading"><div><h2>Funil de oportunidades</h2><p>Etapas adaptadas para ${esc(segmentLabel(org))}; arraste os cartões ou escolha uma etapa</p></div><button class="button outline" id="refresh">Atualizar ↻</button></div><div class="pipeline-board">${grouped}</div></section>
       <section class="tasks-panel"><div class="panel-heading"><div><h2>Acompanhamentos</h2><p>Tarefas em aberto ligadas às oportunidades</p></div></div><div class="tasks-list">${taskRows}</div></section>
@@ -4326,3 +4409,54 @@ async function start() {
 
 start()
 
+document.addEventListener('click', (event) => {
+  const target = event.target instanceof Element ? event.target : null
+  if (!target) return
+
+  const spotDialog = document.getElementById('spotlight-dialog')
+  const spotInput = document.getElementById('spotlight-input')
+
+  if (target.closest('#open-spotlight-search')) {
+    spotDialog?.showModal()
+    spotInput?.focus()
+    return
+  }
+
+  if (target.closest('#close-spotlight') || target.closest('[data-close-spot]')) {
+    spotDialog?.close()
+    return
+  }
+
+  const notifDrop = document.getElementById('notif-dropdown')
+  if (target.closest('#toggle-notifications')) {
+    if (notifDrop) notifDrop.hidden = !notifDrop.hidden
+    return
+  }
+  if (notifDrop && !notifDrop.hidden && !target.closest('.top-notif-wrap')) {
+    notifDrop.hidden = true
+  }
+
+  if (target.closest('#toggle-fullscreen')) {
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen?.()
+    else document.exitFullscreen?.()
+  }
+})
+
+document.addEventListener('input', (event) => {
+  const target = event.target
+  if (target instanceof HTMLInputElement && target.id === 'spotlight-input') {
+    const q = target.value.toLowerCase().trim()
+    document.querySelectorAll('#spotlight-dialog .spot-item').forEach((item) => {
+      item.hidden = Boolean(q && !item.textContent.toLowerCase().includes(q))
+    })
+  }
+})
+
+document.addEventListener('keydown', (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault()
+    const spotDialog = document.getElementById('spotlight-dialog')
+    spotDialog?.showModal()
+    document.getElementById('spotlight-input')?.focus()
+  }
+})

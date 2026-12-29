@@ -1025,450 +1025,285 @@ body{background:#faf9f6;color:#0f1e2e}
   .app-shell .partner-network-stats span{font-size:10px}
 }
 /* ==========================================================================
-   DESIGN SYSTEM SENIOR — PADRÃO SAAS CONTEMPORÂNEO (BASE44 + O ESCRITÓRIO)
-   ========================================================================== */
-
-:root {
-  --navy: #0F1E2E;
-  --navy-soft: #1B2E44;
-  --gold: #C8A96A;
-  --emerald: #00B85C;
-  --emerald-bg: rgba(0, 184, 92, 0.12);
-  --coral: #FF5A36;
-  --coral-bg: rgba(255, 90, 54, 0.12);
-  --glass-bg: rgba(255, 255, 255, 0.64);
-  --glass-strong: rgba(255, 255, 255, 0.85);
-  --glass-border: rgba(255, 255, 255, 0.82);
-  --shadow-soft: 0 10px 30px rgba(15, 30, 46, 0.05);
-  --shadow-hover: 0 16px 38px rgba(15, 30, 46, 0.09);
-}
-
-/* Fundo atmosférico luminoso igual ao modelo Base44 */
-.app-shell {
-  background: linear-gradient(135deg, #EFEBF7 0%, #E7F3EE 52%, #E5EDF8 100%) !important;
-  color: var(--navy) !important;
-  font-size: 14px;
-}
-
-/* Sidebar Clara Minimalista & Retrátil (sem bloco escuro pesado) */
-.sidebar {
-  background: rgba(255, 255, 255, 0.55) !important;
-  backdrop-filter: blur(18px) !important;
-  -webkit-backdrop-filter: blur(18px) !important;
-  border-right: 1px solid var(--glass-border) !important;
-  padding: 20px 12px !important;
-  transition: width 0.25s ease !important;
-  position: sticky !important;
-  top: 0 !important;
-  height: 100vh !important;
-  overflow-y: auto !important;
-}
-
-.sidebar.collapsed,
-.app-shell.sidebar-collapsed .sidebar {
-  width: 72px !important;
-  padding: 20px 8px !important;
-}
-
-/* Oculta 100% dos textos cortados quando recolhida */
-.sidebar.collapsed .side-brand > div:not(:first-child),
-.sidebar.collapsed .side-label,
-.sidebar.collapsed .org-select-label,
-.sidebar.collapsed .user-meta,
-.app-shell.sidebar-collapsed .sidebar .side-brand > div:not(:first-child),
-.app-shell.sidebar-collapsed .sidebar .side-label,
-.app-shell.sidebar-collapsed .sidebar .org-select-label,
-.app-shell.sidebar-collapsed .sidebar .user-meta {
-  display: none !important;
-}
-
-.sidebar.collapsed .nav-item,
-.app-shell.sidebar-collapsed .sidebar .nav-item {
-  font-size: 0 !important;
-  justify-content: center !important;
-  padding: 12px 0 !important;
-}
-
-.sidebar.collapsed .nav-item span,
-.sidebar.collapsed .nav-item svg,
-.app-shell.sidebar-collapsed .sidebar .nav-item span,
-.app-shell.sidebar-collapsed .sidebar .nav-item svg {
-  font-size: 18px !important;
-  width: 22px !important;
-  height: 22px !important;
-  margin: 0 !important;
-}
-
-.nav-item {
-  font-size: 13.5px !important;
-  font-weight: 500 !important;
-  color: #4A5A6A !important;
-  padding: 11px 12px !important;
-  border-radius: 12px !important;
-  transition: all 0.18s ease !important;
-}
-
-.nav-item:hover {
-  background: rgba(15, 30, 46, 0.06) !important;
-  color: var(--navy) !important;
-}
-
-.nav-item.active {
-  background: var(--navy) !important;
-  color: #FFFFFF !important;
-  font-weight: 600 !important;
-  box-shadow: 0 6px 16px rgba(15, 30, 46, 0.18) !important;
-}
-
-/* Barra superior limpa e sem engolir conteúdo */
-.topbar {
-  background: rgba(255, 255, 255, 0.45) !important;
-  backdrop-filter: blur(14px) !important;
-  border-bottom: 1px solid var(--glass-border) !important;
-  font-size: 13px !important;
-  color: #4A5A6A !important;
-  height: 64px !important;
-}
-
-.page-content {
-  padding: 32px clamp(20px, 3.5vw, 48px) !important;
-}
-
-.page-heading h1 {
-  font-size: clamp(26px, 2.8vw, 34px) !important;
-  color: var(--navy) !important;
-  letter-spacing: -0.8px !important;
-}
-
-.page-heading p:not(.eyebrow) {
-  font-size: 14px !important;
-  color: #526273 !important;
-}
-
-/* Superfície Glassmorphism em TODOS os 10 módulos */
-.metric-card,
-.pipeline-panel,
-.tasks-panel,
-.contacts-panel,
-.partners-panel,
-.reservations-panel,
-.team-panel,
-.receivables-panel,
-.payables-panel,
-.leads-panel,
-.panel,
-.card,
-.dashboard-card,
-.ai-card,
-.notebook-card,
-.agent-card {
-  background: var(--glass-bg) !important;
-  backdrop-filter: blur(16px) !important;
-  -webkit-backdrop-filter: blur(16px) !important;
-  border: 1px solid var(--glass-border) !important;
-  border-radius: 20px !important;
-  box-shadow: var(--shadow-soft) !important;
-  transition: transform 0.2s ease, box-shadow 0.2s ease !important;
-}
-
-.metric-card:hover,
-.opportunity-card:hover,
-.partner-card:hover,
-.resource-card:hover,
-.lead-card:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-hover) !important;
-}
-
-/* Primeiro KPI em Azul-Marinho Profundo (#0F1E2E) igual ao card escuro Base44 */
-.metric-grid .metric-card:first-child,
-.metric-card.primary-dark {
-  background: var(--navy) !important;
-  border-color: var(--navy) !important;
-  color: #FFFFFF !important;
-}
-
-.metric-grid .metric-card:first-child span,
-.metric-grid .metric-card:first-child small,
-.metric-card.primary-dark span,
-.metric-card.primary-dark small {
-  color: rgba(255, 255, 255, 0.72) !important;
-}
-
-.metric-grid .metric-card:first-child strong,
-.metric-card.primary-dark strong {
-  color: #FFFFFF !important;
-}
-
-.metric-card span {
-  font-size: 13px !important;
-  font-weight: 600 !important;
-  color: #4A5A6A !important;
-}
-
-.metric-card strong {
-  font-size: 30px !important;
-  color: var(--navy) !important;
-  margin: 10px 0 6px !important;
-}
-
-.metric-card small {
-  font-size: 12px !important;
-  color: #64748B !important;
-}
-
-/* Legibilidade Sênior: fim das fontes microscópicas de 8px-10px */
-.panel-heading h2 {
-  font-size: 17px !important;
-  color: var(--navy) !important;
-}
-
-.panel-heading p,
-.tiny,
-.small,
-.contact-main span,
-.receivable-copy span,
-.reservation-copy span,
-.task-copy span,
-.request-copy p,
-.lead-contact,
-.lead-location,
-.lead-notes {
-  font-size: 13px !important;
-  line-height: 1.55 !important;
-  color: #4A5A6A !important;
-}
-
-.contact-main b,
-.receivable-copy b,
-.reservation-copy b,
-.task-copy b,
-.request-copy b,
-.opportunity-card h3,
-.lead-card-heading h3,
-.service-row-copy b,
-.team-member-copy b {
-  font-size: 14.5px !important;
-  color: var(--navy) !important;
-}
-
-/* Botões Modernos em Pílula / Arredondados com Contraste Real */
-.button {
-  border-radius: 12px !important;
-  padding: 10px 16px !important;
-  font-size: 13px !important;
-  font-weight: 600 !important;
-  transition: all 0.18s ease !important;
-}
-
-.button.primary {
-  background: var(--navy) !important;
-  color: #FFFFFF !important;
-  box-shadow: 0 4px 12px rgba(15, 30, 46, 0.18) !important;
-}
-
-.button.primary:hover:not(:disabled) {
-  background: var(--navy-soft) !important;
-  transform: translateY(-1px) !important;
-}
-
-.button.outline {
-  background: var(--glass-strong) !important;
-  border: 1px solid rgba(15, 30, 46, 0.14) !important;
-  color: var(--navy) !important;
-}
-
-.button.outline:hover:not(:disabled) {
-  background: #FFFFFF !important;
-  border-color: var(--navy) !important;
-}
-
-/* Badges e Indicadores Coloridos (Esmeralda & Coral Base44) */
-.result-badge.won,
-.billing-sufficient {
-  background: var(--emerald-bg) !important;
-  color: #008744 !important;
-  font-size: 12px !important;
-  padding: 5px 11px !important;
-}
-
-.result-badge.lost,
-.lead-temperature.hot,
-.billing-insufficient {
-  background: var(--coral-bg) !important;
-  color: #D9381E !important;
-  font-size: 12px !important;
-  padding: 5px 11px !important;
-}
-
-.lead-temperature.warm {
-  background: rgba(200, 169, 106, 0.2) !important;
-  color: #8A6A28 !important;
-  font-size: 12px !important;
-}
-
-/* Correção dos Grids do Consultor IA e Caderno da Empresa (sem encavalar) */
-.notebook-grid,
-.ai-notebook-grid,
-.agent-presets,
-.ai-actions-grid {
-  display: grid !important;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)) !important;
-  gap: 16px !important;
-}
-
-/* Inputs e Textareas limpos e confortáveis */
-input,
-select,
-textarea {
-  background: rgba(255, 255, 255, 0.88) !important;
-  border: 1px solid rgba(15, 30, 46, 0.14) !important;
-  border-radius: 11px !important;
-  font-size: 14px !important;
-  color: var(--navy) !important;
-}
-
-input:focus,
-select:focus,
-textarea:focus {
-  border-color: var(--navy) !important;
-  box-shadow: 0 0 0 3px rgba(15, 30, 46, 0.1) !important;
-}
-/* ==========================================================================
-   DESIGN SYSTEM IDÊNTICO AO BASE44 (FUNDO CLARO + LOGO ORIGINAL PNG)
+   BASE44 VISUAL SYSTEM + TOPBAR INTELIGENTE (O ESCRITÓRIO)
    ========================================================================== */
 @import url('https://googleapis.com');
 
 :root {
   --b44-ink: #311221;
-  --b44-ink-soft: rgba(49, 18, 33, 0.72);
-  --b44-emerald: #00B25A;
-  --b44-coral: #FF5B31;
-  --b44-amber: #FF9500;
-  --b44-glass: rgba(255, 255, 255, 0.28);
-  --b44-glass-hover: rgba(255, 255, 255, 0.48);
-  --b44-ring: inset 0 0 0 1.5px rgba(255, 255, 255, 0.45);
-  --b44-shadow: 0 10px 28px rgba(49, 18, 33, 0.04);
+  --b44-ink-soft: rgba(49, 18, 33, 0.74);
+  --b44-glass: rgba(255, 255, 255, 0.34);
+  --b44-glass-hover: rgba(255, 255, 255, 0.56);
+  --b44-ring: inset 0 0 0 1.5px rgba(255, 255, 255, 0.55);
+  --b44-shadow: 0 10px 28px rgba(49, 18, 33, 0.045);
 }
 
-@keyframes b44CountUp {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-/* Fundo Claro Luminoso Idêntico ao Base44 */
 .app-shell {
   font-family: 'Urbanist', system-ui, -apple-system, sans-serif !important;
-  background: radial-gradient(circle at 15% 15%, #ECE4F6 0%, transparent 48%),
-              radial-gradient(circle at 85% 20%, #D9F1E7 0%, transparent 50%),
+  background: radial-gradient(circle at 12% 15%, #ECE4F6 0%, transparent 48%),
+              radial-gradient(circle at 88% 20%, #D9F1E7 0%, transparent 50%),
               radial-gradient(circle at 50% 90%, #E6EEF8 0%, transparent 52%),
               #F3F0F8 !important;
   color: var(--b44-ink) !important;
 }
 
-/* Logo Original PNG sem filtros e bem enquadrada */
-.side-brand img,
-.brand-logo,
-img[src*="logo-o-escritorio"] {
-  filter: none !important;
-  background: transparent !important;
-  max-height: 38px !important;
-  width: auto !important;
-  object-fit: contain !important;
-  border-radius: 0 !important;
-}
-
-/* Sidebar Clara e Leve (Icon-Rail Base44) */
+/* Sidebar Recuada (68px -> só ícones) e Expande no Hover (245px -> ícones + nomes) */
 .sidebar {
-  background: rgba(255, 255, 255, 0.32) !important;
-  backdrop-filter: blur(18px) !important;
-  -webkit-backdrop-filter: blur(18px) !important;
-  border-right: 1px solid rgba(255, 255, 255, 0.55) !important;
-  padding: 18px 10px !important;
+  width: 68px !important;
+  min-width: 68px !important;
+  max-width: 68px !important;
+  padding: 18px 8px !important;
+  background: rgba(255, 255, 255, 0.42) !important;
+  backdrop-filter: blur(20px) !important;
+  -webkit-backdrop-filter: blur(20px) !important;
+  border-right: 1px solid rgba(255, 255, 255, 0.65) !important;
   position: sticky !important;
   top: 0 !important;
   height: 100vh !important;
+  overflow-x: hidden !important;
   overflow-y: auto !important;
+  transition: all 0.25s cubic-bezier(0.2, 0, 0, 1) !important;
+  z-index: 50 !important;
 }
 
-.sidebar.collapsed,
-.app-shell.sidebar-collapsed .sidebar {
-  width: 68px !important;
-  padding: 18px 8px !important;
+.sidebar:hover {
+  width: 245px !important;
+  min-width: 245px !important;
+  max-width: 245px !important;
+  padding: 18px 14px !important;
+  background: rgba(255, 255, 255, 0.94) !important;
+  box-shadow: 14px 0 36px rgba(49, 18, 33, 0.09) !important;
 }
 
-.sidebar.collapsed .side-brand > div:not(:first-child),
-.sidebar.collapsed .side-label,
-.sidebar.collapsed .org-select-label,
-.sidebar.collapsed .user-meta,
-.app-shell.sidebar-collapsed .sidebar .side-brand > div:not(:first-child),
-.app-shell.sidebar-collapsed .sidebar .side-label,
-.app-shell.sidebar-collapsed .sidebar .org-select-label,
-.app-shell.sidebar-collapsed .sidebar .user-meta {
+.sidebar:not(:hover) .side-label,
+.sidebar:not(:hover) .org-select-label,
+.sidebar:not(:hover) .nav-item b {
   display: none !important;
 }
 
-.sidebar.collapsed .nav-item,
-.app-shell.sidebar-collapsed .sidebar .nav-item {
-  font-size: 0 !important;
-  justify-content: center !important;
-  padding: 12px 0 !important;
+.sidebar:not(:hover) .nav-item {
   width: 44px !important;
   height: 44px !important;
+  padding: 0 !important;
   margin: 0 auto !important;
+  justify-content: center !important;
 }
 
-.sidebar.collapsed .nav-item span,
-.sidebar.collapsed .nav-item svg,
-.app-shell.sidebar-collapsed .sidebar .nav-item span,
-.app-shell.sidebar-collapsed .sidebar .nav-item svg {
-  font-size: 18px !important;
-  width: 20px !important;
-  height: 20px !important;
-  margin: 0 !important;
-}
-
-.nav-item {
-  font-family: 'Urbanist', sans-serif !important;
-  font-size: 14px !important;
-  font-weight: 500 !important;
-  color: var(--b44-ink-soft) !important;
+.sidebar:hover .nav-item {
+  width: 100% !important;
   padding: 10px 12px !important;
+  justify-content: flex-start !important;
+  gap: 12px !important;
+}
+
+.nav-item b {
+  font-weight: 500 !important;
+  font-size: 14px !important;
+  white-space: nowrap !important;
+}
+
+.nav-item,
+.nav-item span,
+.nav-item b {
+  color: var(--b44-ink) !important;
   border-radius: 12px !important;
 }
 
-.nav-item:hover {
-  background: rgba(255, 255, 255, 0.55) !important;
-  color: var(--b44-ink) !important;
+.nav-item span {
+  font-size: 18px !important;
+  width: 22px !important;
+  text-align: center !important;
 }
 
-.nav-item.active {
+.nav-item.active,
+.nav-item.active span,
+.nav-item.active b {
   background: var(--b44-ink) !important;
   color: #FFFFFF !important;
   font-weight: 600 !important;
 }
 
-/* Topbar Transparente & Títulos Leves (Urbanist 300) */
+/* Barra Superior: Logo à esquerda + Ferramentas & Avatar à direita */
 .topbar {
-  background: transparent !important;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.4) !important;
-  font-size: 14px !important;
-  color: var(--b44-ink) !important;
+  height: 70px !important;
+  padding: 0 32px !important;
+  background: rgba(255, 255, 255, 0.35) !important;
+  backdrop-filter: blur(14px) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.6) !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
 }
 
-.page-heading h1 {
-  font-family: 'Urbanist', sans-serif !important;
-  font-weight: 300 !important;
-  font-size: clamp(28px, 3vw, 36px) !important;
-  color: var(--b44-ink) !important;
+.topbar-brand img {
+  height: 48px !important;
+  width: auto !important;
+  object-fit: contain !important;
+  display: block !important;
 }
 
-.page-heading p:not(.eyebrow) {
-  font-size: 14px !important;
+.topbar-actions {
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+}
+
+.top-tool-btn {
+  width: 38px !important;
+  height: 38px !important;
+  border-radius: 12px !important;
+  border: 1px solid rgba(49, 18, 33, 0.12) !important;
+  background: rgba(255, 255, 255, 0.72) !important;
+  color: var(--b44-ink) !important;
+  display: grid !important;
+  place-items: center !important;
+  position: relative !important;
+  transition: all 0.18s ease !important;
+}
+
+.top-tool-btn:hover {
+  background: #FFFFFF !important;
+  transform: translateY(-1px) !important;
+}
+
+.notif-dot {
+  position: absolute !important;
+  top: -4px !important;
+  right: -4px !important;
+  background: #FF5B31 !important;
+  color: #FFFFFF !important;
+  font-size: 10px !important;
+  font-weight: 700 !important;
+  padding: 2px 5px !important;
+  border-radius: 999px !important;
+}
+
+.top-notif-wrap {
+  position: relative !important;
+}
+
+.notif-dropdown {
+  position: absolute !important;
+  right: 0 !important;
+  top: 46px !important;
+  width: 280px !important;
+  background: #FFFFFF !important;
+  border: 1px solid rgba(49, 18, 33, 0.12) !important;
+  border-radius: 16px !important;
+  box-shadow: 0 18px 40px rgba(49, 18, 33, 0.14) !important;
+  padding: 14px !important;
+  z-index: 80 !important;
+}
+
+.notif-head {
+  display: flex !important;
+  justify-content: space-between !important;
+  padding-bottom: 10px !important;
+  border-bottom: 1px solid #EFEAEF !important;
+  font-size: 13px !important;
+}
+
+.notif-body p {
+  font-size: 13px !important;
+  margin: 10px 0 0 !important;
   color: var(--b44-ink-soft) !important;
 }
 
-/* Todos os Cards & Módulos em Vidro Translúcido Base44 */
+.top-guide-pill {
+  text-decoration: none !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  height: 38px !important;
+  padding: 0 14px !important;
+  border-radius: 999px !important;
+  background: var(--b44-ink) !important;
+  color: #FFFFFF !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+}
+
+.topbar-user {
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  padding-left: 10px !important;
+  border-left: 1px solid rgba(49, 18, 33, 0.12) !important;
+}
+
+.topbar-user .avatar {
+  background: var(--b44-ink) !important;
+  color: #FFFFFF !important;
+  width: 36px !important;
+  height: 36px !important;
+  font-size: 13px !important;
+}
+
+.topbar-user .user-meta b {
+  font-size: 13px !important;
+  color: var(--b44-ink) !important;
+}
+
+.topbar-user .user-meta span {
+  font-size: 11px !important;
+  color: var(--b44-ink-soft) !important;
+}
+
+/* Modal da Lupa de Busca Global (Spotlight) */
+.spotlight-dialog {
+  border-radius: 20px !important;
+  padding: 0 !important;
+  width: min(100% - 24px, 520px) !important;
+  background: #FFFFFF !important;
+}
+
+.spotlight-input-row {
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  padding: 14px 18px !important;
+  border-bottom: 1px solid #EFEAEF !important;
+}
+
+.spotlight-input-row input {
+  border: 0 !important;
+  flex: 1 !important;
+  font-size: 15px !important;
+  outline: none !important;
+}
+
+.spotlight-results {
+  padding: 10px !important;
+  display: grid !important;
+  gap: 4px !important;
+  max-height: 340px !important;
+  overflow-y: auto !important;
+}
+
+.spot-item {
+  text-decoration: none !important;
+  padding: 10px 14px !important;
+  border-radius: 12px !important;
+  display: flex !important;
+  justify-content: space-between !important;
+  align-items: center !important;
+  color: var(--b44-ink) !important;
+}
+
+.spot-item:hover {
+  background: #F5F1F7 !important;
+}
+
+.spot-item b {
+  font-size: 14px !important;
+}
+
+.spot-item span {
+  font-size: 12px !important;
+  color: var(--b44-ink-soft) !important;
+}
+
+/* Cards Glassmorphism & Tipografia Base44 em Todos os Módulos */
 .metric-card,
 .pipeline-panel,
 .tasks-panel,
@@ -1496,94 +1331,29 @@ img[src*="logo-o-escritorio"] {
   border: none !important;
   box-shadow: var(--b44-ring), var(--b44-shadow) !important;
   border-radius: 24px !important;
-  animation: b44CountUp 0.45s cubic-bezier(0.2, 0, 0, 1) forwards;
 }
 
-.metric-card:hover,
-.opportunity-card:hover,
-.partner-card:hover,
-.resource-card:hover,
-.lead-card:hover {
-  background: var(--b44-glass-hover) !important;
-}
-
-/* Primeiro Card KPI em Destaque Escuro Base44 */
-.metric-grid .metric-card:first-child,
-.metric-card.primary-dark {
+.metric-grid .metric-card:first-child {
   background: var(--b44-ink) !important;
   color: #FFFFFF !important;
 }
 
 .metric-grid .metric-card:first-child span,
-.metric-grid .metric-card:first-child small,
-.metric-card.primary-dark span,
-.metric-card.primary-dark small {
-  color: rgba(255, 255, 255, 0.72) !important;
+.metric-grid .metric-card:first-child small {
+  color: rgba(255, 255, 255, 0.75) !important;
 }
 
-.metric-grid .metric-card:first-child strong,
-.metric-card.primary-dark strong {
+.metric-grid .metric-card:first-child strong {
   color: #FFFFFF !important;
 }
 
-.metric-card span {
-  font-size: 14px !important;
-  color: var(--b44-ink-soft) !important;
-}
-
+.page-heading h1,
 .metric-card strong {
-  font-family: 'Urbanist', sans-serif !important;
   font-weight: 300 !important;
-  font-size: 34px !important;
   color: var(--b44-ink) !important;
 }
 
-.metric-card small {
-  font-size: 13px !important;
-  color: var(--b44-ink-soft) !important;
-}
-
-/* Legibilidade Mínima de 14px em Todas as Telas */
-.panel-heading h2 {
-  font-family: 'Urbanist', sans-serif !important;
-  font-weight: 500 !important;
-  font-size: 18px !important;
-  color: var(--b44-ink) !important;
-}
-
-.panel-heading p,
-.tiny,
-.small,
-.contact-main span,
-.receivable-copy span,
-.reservation-copy span,
-.task-copy span,
-.request-copy p,
-.lead-contact,
-.lead-location,
-.lead-notes {
-  font-size: 14px !important;
-  line-height: 1.55 !important;
-  color: var(--b44-ink-soft) !important;
-}
-
-.contact-main b,
-.receivable-copy b,
-.reservation-copy b,
-.task-copy b,
-.request-copy b,
-.opportunity-card h3,
-.lead-card-heading h3,
-.service-row-copy b,
-.team-member-copy b {
-  font-size: 15px !important;
-  font-weight: 600 !important;
-  color: var(--b44-ink) !important;
-}
-
-/* Botões Arredondados Base44 */
 .button {
-  font-family: 'Urbanist', sans-serif !important;
   border-radius: 14px !important;
   padding: 10px 18px !important;
   font-size: 14px !important;
@@ -1595,162 +1365,16 @@ img[src*="logo-o-escritorio"] {
   color: #FFFFFF !important;
 }
 
-.button.outline {
-  background: rgba(255, 255, 255, 0.5) !important;
-  border: 1.5px solid rgba(255, 255, 255, 0.8) !important;
-  color: var(--b44-ink) !important;
+label {
+  color: #2B1420 !important;
+  font-weight: 700 !important;
+  font-size: 13.5px !important;
 }
 
-/* Badges Esmeralda & Coral */
-.result-badge.won,
-.billing-sufficient {
-  background: rgba(0, 178, 90, 0.14) !important;
-  border: 1.5px solid rgba(0, 178, 90, 0.35) !important;
-  color: #008A45 !important;
-  font-size: 13px !important;
-  border-radius: 999px !important;
-}
-
-.result-badge.lost,
-.lead-temperature.hot,
-.billing-insufficient {
-  background: rgba(255, 91, 49, 0.14) !important;
-  border: 1.5px solid rgba(255, 91, 49, 0.35) !important;
-  color: #D9381E !important;
-  font-size: 13px !important;
-  border-radius: 999px !important;
-}
-
-.notebook-grid,
-.ai-notebook-grid,
-.agent-presets,
-.ai-actions-grid {
-  display: grid !important;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)) !important;
-  gap: 16px !important;
-}
-
-input,
-select,
-textarea {
-  background: rgba(255, 255, 255, 0.72) !important;
-  border: 1.5px solid rgba(255, 255, 255, 0.85) !important;
-  border-radius: 12px !important;
-  font-family: 'Urbanist', sans-serif !important;
+input, select, textarea {
+  background: #FFFFFF !important;
+  border: 1.5px solid #C9BCC4 !important;
+  color: #1A0B13 !important;
+  border-radius: 11px !important;
   font-size: 14px !important;
-  color: var(--b44-ink) !important;
-}
-/* ==========================================================================
-   SIDEBAR HOVER EXPANSÍVEL + ÍCONES NA COR DA FONTE + LOGO NA BARRA SUPERIOR
-   ========================================================================== */
-
-/* 1. Barra lateral recuada por padrão (68px) e expande ao passar o mouse (:hover) */
-.sidebar {
-  width: 68px !important;
-  min-width: 68px !important;
-  padding: 18px 8px !important;
-  background: rgba(255, 255, 255, 0.38) !important;
-  backdrop-filter: blur(20px) !important;
-  -webkit-backdrop-filter: blur(20px) !important;
-  border-right: 1px solid rgba(255, 255, 255, 0.6) !important;
-  position: sticky !important;
-  top: 0 !important;
-  height: 100vh !important;
-  overflow-x: hidden !important;
-  overflow-y: auto !important;
-  transition: width 0.25s cubic-bezier(0.2, 0, 0, 1), padding 0.25s ease !important;
-  z-index: 40 !important;
-}
-
-.sidebar:hover {
-  width: 240px !important;
-  min-width: 240px !important;
-  padding: 18px 14px !important;
-  background: rgba(255, 255, 255, 0.88) !important;
-  box-shadow: 12px 0 32px rgba(49, 18, 33, 0.08) !important;
-}
-
-/* Remove a logo e o título de dentro da barra lateral */
-.sidebar .side-brand,
-.sidebar .brand-mark {
-  display: none !important;
-}
-
-/* Quando recuada, esconde textos/seletor e centraliza apenas os ícones */
-.sidebar:not(:hover) .side-label,
-.sidebar:not(:hover) .org-select-label,
-.sidebar:not(:hover) .user-meta,
-.sidebar:not(:hover) .nav-item i {
-  display: none !important;
-}
-
-.sidebar:not(:hover) .nav-item {
-  font-size: 0 !important;
-  justify-content: center !important;
-  width: 44px !important;
-  height: 44px !important;
-  padding: 0 !important;
-  margin: 0 auto !important;
-}
-
-.sidebar:hover .nav-item {
-  font-size: 14px !important;
-  justify-content: flex-start !important;
-  width: 100% !important;
-  padding: 10px 12px !important;
-}
-
-/* Ícones na mesma cor da fonte (#311221) e brancos quando ativos */
-.nav-item,
-.nav-item span,
-.nav-item svg {
-  color: #311221 !important;
-  stroke: #311221 !important;
-  font-size: 18px !important;
-  opacity: 0.85 !important;
-}
-
-.nav-item:hover,
-.nav-item:hover span,
-.nav-item:hover svg {
-  opacity: 1 !important;
-}
-
-.nav-item.active,
-.nav-item.active span,
-.nav-item.active svg {
-  background: #311221 !important;
-  color: #FFFFFF !important;
-  stroke: #FFFFFF !important;
-  opacity: 1 !important;
-}
-
-/* 2. Logo oficial "O Escritório" na barra superior (topbar) no lugar de "Início" */
-.topbar {
-  position: relative !important;
-  min-height: 64px !important;
-  padding-left: 200px !important;
-  display: flex !important;
-  align-items: center !important;
-  justify-content: space-between !important;
-}
-
-.topbar::before {
-  content: '' !important;
-  position: absolute !important;
-  left: 24px !important;
-  top: 50% !important;
-  transform: translateY(-50%) !important;
-  width: 158px !important;
-  height: 44px !important;
-  background-image: url('/logo-o-escritorio.png') !important;
-  background-size: contain !important;
-  background-repeat: no-repeat !important;
-  background-position: left center !important;
-}
-
-/* Oculta o texto antigo "Início" / breadcrumb que ficava à esquerda na topbar */
-.topbar > span:first-child,
-.topbar > div:first-child > span:first-child {
-  font-size: 0 !important;
 }
