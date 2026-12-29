@@ -670,7 +670,7 @@ function unsplashPhoto(photo, width, height) {
 function setupPortalPhotography() {
   const heroCopy = document.querySelector('.portal-hero-copy')
   if (heroCopy) {
-    heroCopy.insertAdjacentHTML('afterbegin', '<img class="portal-hero-logo" src="/logo-o-escritorio.png" alt="O Escritório">')
+    heroCopy?.insertAdjacentHTML('afterbegin', '<img class="portal-hero-logo" src="/logo-o-escritorio.png" alt="O Escritório">')
     document.querySelector('.portal-hero-actions')?.insertAdjacentHTML('beforeend', '<button type="button" class="button portal-button-light portal-login-action">Entrar no Sistema</button>')
   }
 
@@ -678,13 +678,13 @@ function setupPortalPhotography() {
   agents.forEach((card, index) => {
     const portrait = portalAgentPortraits[index]
     if (!portrait) return
-    card.insertAdjacentHTML('afterbegin', `<div class="portal-agent-photo"><img src="${unsplashPhoto(portrait.photo, 180, 180)}" alt="${esc(portrait.alt)}" loading="lazy"><span aria-hidden="true">${portrait.fallback}</span></div>`)
+    card?.insertAdjacentHTML('afterbegin', `<div class="portal-agent-photo"><img src="${unsplashPhoto(portrait.photo, 180, 180)}" alt="${esc(portrait.alt)}" loading="lazy"><span aria-hidden="true">${portrait.fallback}</span></div>`)
   })
 
   const spaceGrid = document.querySelector('.portal-space-grid')
   if (spaceGrid) {
     spaceGrid.innerHTML = portalSpaceCards.map((space) => `<article class="portal-space-photo-card" data-space-category="${space.category}"><div class="portal-photo-frame"><img src="${unsplashPhoto(space.photo, 900, 600)}" alt="${esc(space.alt)}" loading="lazy"><span class="portal-photo-fallback">${esc(space.fallback)}</span></div><div class="portal-space-photo-copy"><small>${esc(space.eyebrow)}</small><h3>${esc(space.title)}</h3><p>${esc(space.description)}</p><span class="portal-space-details">${esc(space.details)}</span><button type="button" class="button outline" data-request-type="Agendamento de visita">Reservar / Conhecer</button></div></article>`).join('')
-    spaceGrid.insertAdjacentHTML('beforebegin', `<div class="portal-space-filters" role="group" aria-label="Filtrar espaços">${portalSpaceCategories.map(([key, label], index) => `<button type="button" class="portal-space-filter ${index === 0 ? 'active' : ''}" data-space-filter="${key}" aria-pressed="${index === 0}">${label}</button>`).join('')}</div>`)
+    spaceGrid?.insertAdjacentHTML('beforebegin', `<div class="portal-space-filters" role="group" aria-label="Filtrar espaços">${portalSpaceCategories.map(([key, label], index) => `<button type="button" class="portal-space-filter ${index === 0 ? 'active' : ''}" data-space-filter="${key}" aria-pressed="${index === 0}">${label}</button>`).join('')}</div>`)
     document.querySelectorAll('.portal-space-filter').forEach((button) => {
       button.addEventListener('click', () => {
         const filter = button.dataset.spaceFilter
@@ -702,7 +702,7 @@ function setupPortalPhotography() {
 
   const spaceSection = document.querySelector('#espacos')
   if (spaceSection) {
-    spaceSection.insertAdjacentHTML('afterend', `
+    spaceSection?.insertAdjacentHTML('afterend', `
       <section class="portal-section portal-gallery portal-reveal" id="espacos-galeria">
         <div class="portal-shell">
           <div class="portal-section-heading"><p class="portal-kicker">UM ESPAÇO PARA CADA MOMENTO</p><h2>Escolha o espaço ideal para sua rotina.</h2><p>Um ambiente acolhedor para produzir, encontrar pessoas e dar forma às suas ideias.</p></div>
@@ -1493,12 +1493,12 @@ function renderWorkspace() {
     <dialog id="voucher-dialog" class="voucher-dialog"><section class="voucher-card"><div class="dialog-heading"><div><p class="eyebrow">O ESCRITÓRIO · VOUCHER DE RESERVA</p><h2>Check-in do espaço</h2></div><button type="button" class="icon-button" id="close-voucher" aria-label="Fechar">×</button></div><div id="voucher-details" class="voucher-details"></div><canvas id="voucher-qr" width="220" height="220" aria-label="QR Code para validar o check-in"></canvas><p class="tiny muted">A equipe autorizada pode escanear este QR Code para validar o check-in. O código é válido apenas para esta reserva.</p></section></dialog>
     <dialog id="organization-create-dialog"><form id="organization-create-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">ESPAÇO DE TRABALHO</p><h2>Nova organização</h2></div><button type="button" class="icon-button" id="close-organization-create" aria-label="Fechar">×</button></div><div id="organization-create-notice" class="notice" hidden></div><label>Nome da empresa ou atividade<input name="name" required minlength="2" maxlength="120" placeholder="Ex.: Faze Consultoria"></label><label>Segmento<select name="segment" id="organization-create-segment">${segments.map(([key, label]) => `<option value="${esc(key)}">${esc(label)}</option>`).join('')}</select></label><label id="organization-create-custom-segment-field" hidden>Nome do novo segmento<input name="custom_segment" maxlength="80" placeholder="Ex.: Fotografia e produção audiovisual"></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-organization-create">Cancelar</button><button class="button primary" type="submit">Criar organização</button></div></form></dialog>
     <dialog id="service-dialog"><form id="service-form" class="dialog-form"><div class="dialog-heading"><div><p class="eyebrow">CATÁLOGO DA ORGANIZAÇÃO</p><h2 id="service-dialog-title">Adicionar serviço</h2></div><button type="button" class="icon-button" id="close-service" aria-label="Fechar">×</button></div><div id="service-notice" class="notice" hidden></div><label>Nome do serviço<input name="name" required maxlength="160" placeholder="Ex.: Consultoria para abertura de empresa"></label><label>Descrição<textarea name="description" rows="4" maxlength="1000" placeholder="Explique o que está incluído e para quem é indicado"></textarea></label><label>Preço inicial (opcional)<input name="price_from" type="number" min="0" step="0.01" placeholder="0,00"></label><div class="dialog-actions"><button type="button" class="button quiet" id="cancel-service">Cancelar</button><button class="button primary" type="submit">Salvar serviço</button></div></form></dialog>`
-  app.querySelector('.metric-grid').insertAdjacentHTML('afterend', pilotDashboardContent())
-  app.querySelector('.metric-grid').insertAdjacentHTML('afterend', dashboardChartsContent(openOpportunities, closedOpportunities, activeStages, paidThisMonth))
+  app.querySelector('.metric-grid')?.insertAdjacentHTML('afterend', pilotDashboardContent())
+  app.querySelector('.metric-grid')?.insertAdjacentHTML('afterend', dashboardChartsContent(openOpportunities, closedOpportunities, activeStages, paidThisMonth))
   const shell = app.querySelector('.app-shell')
   shell.classList.toggle('sidebar-collapsed', state.sidebarCollapsed)
   const sideBrand = app.querySelector('.side-brand')
-  sideBrand.insertAdjacentHTML('beforeend', '<button type="button" class="sidebar-toggle" id="sidebar-toggle" aria-label="Recolher menu" aria-expanded="true" title="Recolher menu"><span aria-hidden="true">‹</span></button>')
+  sideBrand?.insertAdjacentHTML('beforeend', '<button type="button" class="sidebar-toggle" id="sidebar-toggle" aria-label="Recolher menu" aria-expanded="true" title="Recolher menu"><span aria-hidden="true">‹</span></button>')
   app.querySelector('#sidebar-toggle').addEventListener('click', (event) => {
     state.sidebarCollapsed = !state.sidebarCollapsed
     shell.classList.toggle('sidebar-collapsed', state.sidebarCollapsed)
@@ -1530,16 +1530,16 @@ function renderWorkspace() {
     card.append(badge)
   })
   const opportunityPills = `<div class="record-filter-bar opportunity-record-filters"><div class="record-filter-pills" role="group" aria-label="Filtrar oportunidades"><button type="button" class="filter-pill ${state.opportunityQuickFilter === 'all' ? 'active' : ''}" data-opportunity-filter="all" aria-pressed="${state.opportunityQuickFilter === 'all'}">Todos</button><button type="button" class="filter-pill ${state.opportunityQuickFilter === 'risk' ? 'active' : ''}" data-opportunity-filter="risk" aria-pressed="${state.opportunityQuickFilter === 'risk'}">Em risco / Quentes</button><button type="button" class="filter-pill ${state.opportunityQuickFilter === 'stage' ? 'active' : ''}" data-opportunity-filter="stage" aria-pressed="${state.opportunityQuickFilter === 'stage'}">Por etapa</button></div><label class="filter-stage-select" ${state.opportunityQuickFilter === 'stage' ? '' : 'hidden'}>Etapa<select id="opportunity-stage-filter"><option value="">Todas as etapas</option>${activeStages.map(([key, label]) => `<option value="${esc(key)}" ${state.opportunityStageFilter === key ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select></label><span class="filter-result-count">${openOpportunities.length} oportunidade(s)</span></div>`
-  app.querySelector('.pipeline-panel .panel-heading').insertAdjacentHTML('afterend', opportunityPills)
+  app.querySelector('.pipeline-panel .panel-heading')?.insertAdjacentHTML('afterend', opportunityPills)
   const leadFilters = app.querySelector('.leads-panel .lead-filters')
   if (leadFilters) {
     const leadPills = `<div class="record-filter-bar lead-quick-filters"><div class="record-filter-pills" role="group" aria-label="Filtrar leads"><button type="button" class="filter-pill ${state.leadQuickFilter === 'all' ? 'active' : ''}" data-lead-filter="all" aria-pressed="${state.leadQuickFilter === 'all'}">Todos</button><button type="button" class="filter-pill ${state.leadQuickFilter === 'hot' ? 'active' : ''}" data-lead-filter="hot" aria-pressed="${state.leadQuickFilter === 'hot'}">Em risco / Quentes</button><button type="button" class="filter-pill ${state.leadQuickFilter === 'stage' ? 'active' : ''}" data-lead-filter="stage" aria-pressed="${state.leadQuickFilter === 'stage'}">Por etapa</button></div><label class="filter-stage-select" ${state.leadQuickFilter === 'stage' ? '' : 'hidden'}>Etapa<select id="lead-quick-stage-filter"><option value="">Todas as etapas</option>${leadStatuses.map(([key, label]) => `<option value="${key}" ${state.leadStageFilter === key ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select></label></div>`
-    leadFilters.insertAdjacentHTML('beforebegin', leadPills)
+    leadFilters?.insertAdjacentHTML('beforebegin', leadPills)
   }
-  app.querySelector('.own-profile-note').insertAdjacentHTML('afterend', partnerRecommendationPanel())
-  app.querySelector('.side-nav').insertAdjacentHTML('beforeend', '<a class="nav-item" data-view="leads" href="#leads"><span>◎</span>Prospecção de Leads</a>')
-  app.querySelector('.side-nav').insertAdjacentHTML('beforeend', '<a class="nav-item" data-view="assistant" href="#assistant"><span>✦</span>Consultor IA</a>')
-  app.querySelector('.side-nav').insertAdjacentHTML('beforeend', '<a class="nav-item" data-view="data" href="#data"><span>▤</span>Dados, LGPD e Backup</a>')
+  app.querySelector('.own-profile-note')?.insertAdjacentHTML('afterend', partnerRecommendationPanel())
+  app.querySelector('.side-nav')?.insertAdjacentHTML('beforeend', '<a class="nav-item" data-view="leads" href="#leads"><span>◎</span>Prospecção de Leads</a>')
+  app.querySelector('.side-nav')?.insertAdjacentHTML('beforeend', '<a class="nav-item" data-view="assistant" href="#assistant"><span>✦</span>Consultor IA</a>')
+  app.querySelector('.side-nav')?.insertAdjacentHTML('beforeend', '<a class="nav-item" data-view="data" href="#data"><span>▤</span>Dados, LGPD e Backup</a>')
   app.querySelectorAll('.nav-item[data-view]').forEach((link) => {
     const icon = link.querySelector('span')
     icon?.classList.add('nav-icon')
@@ -1554,10 +1554,10 @@ function renderWorkspace() {
     link.setAttribute('aria-label', label)
     link.title = label
   })
-  app.querySelector('.page-content').insertAdjacentHTML('beforeend', aiAssistantPanelContent())
-  app.insertAdjacentHTML('beforeend', leadDialogsContent())
-  app.insertAdjacentHTML('beforeend', leadMatchingDialogContent())
-  app.insertAdjacentHTML('beforeend', dataPrivacyDialogsContent())
+  app.querySelector('.page-content')?.insertAdjacentHTML('beforeend', aiAssistantPanelContent())
+  app?.insertAdjacentHTML('beforeend', leadDialogsContent())
+  app?.insertAdjacentHTML('beforeend', leadMatchingDialogContent())
+  app?.insertAdjacentHTML('beforeend', dataPrivacyDialogsContent())
   setupWorkspaceViews()
   setupPilotDashboardInteractions()
   setupPartnerMatchingInteractions()
@@ -2894,7 +2894,7 @@ async function openVoucherDialog(reservationId) {
       color: { dark: '#173f32', light: '#ffffff' },
     })
   } catch (error) {
-    document.querySelector('#voucher-details').insertAdjacentHTML('beforeend', `<p class="notice" data-type="error">Não foi possível gerar o QR Code: ${esc(error.message || 'erro desconhecido')}</p>`)
+    document.querySelector('#voucher-details')?.insertAdjacentHTML('beforeend', `<p class="notice" data-type="error">Não foi possível gerar o QR Code: ${esc(error.message || 'erro desconhecido')}</p>`)
   }
 }
 function closeVoucherDialog() { document.querySelector('#voucher-dialog')?.close() }
