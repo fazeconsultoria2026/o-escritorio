@@ -4494,7 +4494,7 @@ document.addEventListener('click', (event) => {
   }
 })
 
-document.addfunction formatAiChatHtml(raw) {
+function formatAiChatHtml(raw) {
   return String(raw || '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
