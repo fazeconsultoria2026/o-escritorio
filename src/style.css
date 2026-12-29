@@ -1729,3 +1729,39 @@ input, select, textarea {
   text-align: center !important;
   font-size: 17px !important;
 }
+/* ==========================================================================
+   AMPLIAÇÃO DA LOGO QUADRADA (RECORTA MARGEM VAZIA) + VIDRO IGUAL AO TOPO
+   ========================================================================== */
+
+/* 1. Amplia a logo no canto esquerdo compensando a margem transparente quadrada */
+.topbar-brand {
+  width: 240px !important;
+  height: 68px !important;
+  overflow: hidden !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+}
+
+.topbar-brand img {
+  height: 68px !important;
+  max-height: 68px !important;
+  width: auto !important;
+  max-width: none !important;
+  transform: scale(2.15) !important;
+  transform-origin: left center !important;
+  object-fit: contain !important;
+}
+
+/* 2. Barra Lateral com o MESMO vidro fosco da barra superior (sem caixa branca opaca) */
+.sidebar,
+.sidebar:hover {
+  background: rgba(255, 255, 255, 0.52) !important;
+  backdrop-filter: blur(20px) !important;
+  -webkit-backdrop-filter: blur(20px) !important;
+  border-right: 1px solid rgba(255, 255, 255, 0.65) !important;
+}
+
+.sidebar:hover {
+  box-shadow: 10px 8px 30px rgba(49, 18, 33, 0.08) !important;
+}
