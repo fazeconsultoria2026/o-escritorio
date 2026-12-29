@@ -1640,3 +1640,117 @@ textarea {
   font-size: 14px !important;
   color: var(--b44-ink) !important;
 }
+/* ==========================================================================
+   SIDEBAR HOVER EXPANSÍVEL + ÍCONES NA COR DA FONTE + LOGO NA BARRA SUPERIOR
+   ========================================================================== */
+
+/* 1. Barra lateral recuada por padrão (68px) e expande ao passar o mouse (:hover) */
+.sidebar {
+  width: 68px !important;
+  min-width: 68px !important;
+  padding: 18px 8px !important;
+  background: rgba(255, 255, 255, 0.38) !important;
+  backdrop-filter: blur(20px) !important;
+  -webkit-backdrop-filter: blur(20px) !important;
+  border-right: 1px solid rgba(255, 255, 255, 0.6) !important;
+  position: sticky !important;
+  top: 0 !important;
+  height: 100vh !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  transition: width 0.25s cubic-bezier(0.2, 0, 0, 1), padding 0.25s ease !important;
+  z-index: 40 !important;
+}
+
+.sidebar:hover {
+  width: 240px !important;
+  min-width: 240px !important;
+  padding: 18px 14px !important;
+  background: rgba(255, 255, 255, 0.88) !important;
+  box-shadow: 12px 0 32px rgba(49, 18, 33, 0.08) !important;
+}
+
+/* Remove a logo e o título de dentro da barra lateral */
+.sidebar .side-brand,
+.sidebar .brand-mark {
+  display: none !important;
+}
+
+/* Quando recuada, esconde textos/seletor e centraliza apenas os ícones */
+.sidebar:not(:hover) .side-label,
+.sidebar:not(:hover) .org-select-label,
+.sidebar:not(:hover) .user-meta,
+.sidebar:not(:hover) .nav-item i {
+  display: none !important;
+}
+
+.sidebar:not(:hover) .nav-item {
+  font-size: 0 !important;
+  justify-content: center !important;
+  width: 44px !important;
+  height: 44px !important;
+  padding: 0 !important;
+  margin: 0 auto !important;
+}
+
+.sidebar:hover .nav-item {
+  font-size: 14px !important;
+  justify-content: flex-start !important;
+  width: 100% !important;
+  padding: 10px 12px !important;
+}
+
+/* Ícones na mesma cor da fonte (#311221) e brancos quando ativos */
+.nav-item,
+.nav-item span,
+.nav-item svg {
+  color: #311221 !important;
+  stroke: #311221 !important;
+  font-size: 18px !important;
+  opacity: 0.85 !important;
+}
+
+.nav-item:hover,
+.nav-item:hover span,
+.nav-item:hover svg {
+  opacity: 1 !important;
+}
+
+.nav-item.active,
+.nav-item.active span,
+.nav-item.active svg {
+  background: #311221 !important;
+  color: #FFFFFF !important;
+  stroke: #FFFFFF !important;
+  opacity: 1 !important;
+}
+
+/* 2. Logo oficial "O Escritório" na barra superior (topbar) no lugar de "Início" */
+.topbar {
+  position: relative !important;
+  min-height: 64px !important;
+  padding-left: 200px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+}
+
+.topbar::before {
+  content: '' !important;
+  position: absolute !important;
+  left: 24px !important;
+  top: 50% !important;
+  transform: translateY(-50%) !important;
+  width: 158px !important;
+  height: 44px !important;
+  background-image: url('/logo-o-escritorio.png') !important;
+  background-size: contain !important;
+  background-repeat: no-repeat !important;
+  background-position: left center !important;
+}
+
+/* Oculta o texto antigo "Início" / breadcrumb que ficava à esquerda na topbar */
+.topbar > span:first-child,
+.topbar > div:first-child > span:first-child {
+  font-size: 0 !important;
+}
