@@ -168,8 +168,8 @@ function applyWorkspaceView(view = 'overview', { pushHistory = false, scrollToTo
   if (scrollToTop) window.scrollTo(0, 0)
 }
 
-window.addEventListener('hashchange', () => applyWorkspaceView(workspaceViewFromHash(), { scrollToTop: true }))
-window.addEventListener('popstate', () => {
+window?.addEventListener('hashchange', () => applyWorkspaceView(workspaceViewFromHash(), { scrollToTop: true }))
+window?.addEventListener('popstate', () => {
   if (!state.session && !isPublicLeadRoute && location.hash !== '#login' && app.querySelector('.auth-layout')) {
     returnToPublicPortal()
     return
@@ -291,8 +291,8 @@ function renderPublicLeadCapture(slug) {
         <footer class="public-capture-footer">O Escritório · Gestão, relacionamento e oportunidades conectados.</footer>
       </div>
     </main>`
-  document.querySelector('#public-lead-form').elements.segment.addEventListener('change', updatePublicLeadCustomSegmentField)
-  document.querySelector('#public-lead-form').addEventListener('submit', submitPublicLead)
+  document.querySelector('#public-lead-form').elements.segment?.addEventListener('change', updatePublicLeadCustomSegmentField)
+  document.querySelector('#public-lead-form')?.addEventListener('submit', submitPublicLead)
   setupPublicAgentChat()
 }
 
@@ -309,8 +309,8 @@ function appendPublicAgentMessage(role, text) {
 function setupPublicAgentChat() {
   publicAgentConversation = []
   publicAgentBusy = false
-  document.querySelector('#public-agent-form').addEventListener('submit', sendPublicAgentMessage)
-  document.querySelector('#public-agent-complete').addEventListener('click', completePublicAgentTriage)
+  document.querySelector('#public-agent-form')?.addEventListener('submit', sendPublicAgentMessage)
+  document.querySelector('#public-agent-complete')?.addEventListener('click', completePublicAgentTriage)
 }
 
 async function sendPublicAgentMessage(event) {
@@ -463,10 +463,10 @@ function renderAuth() {
         <p class="tiny muted">Ao criar uma conta, você concorda em usar dados reais somente após a validação do ambiente de desenvolvimento.</p>
       </div></section>
     </main>`
-  document.querySelector('#auth-form').addEventListener('submit', authenticate)
-  document.querySelector('#signup').addEventListener('click', signup)
-  document.querySelector('#password-reset-request').addEventListener('click', requestPasswordReset)
-  document.querySelector('#back-public-portal').addEventListener('click', returnToPublicPortal)
+  document.querySelector('#auth-form')?.addEventListener('submit', authenticate)
+  document.querySelector('#signup')?.addEventListener('click', signup)
+  document.querySelector('#password-reset-request')?.addEventListener('click', requestPasswordReset)
+  document.querySelector('#back-public-portal')?.addEventListener('click', returnToPublicPortal)
 }
 
 function returnToPublicPortal() {
@@ -533,7 +533,7 @@ function updatePortalDemoPrompts() {
     .map((prompt) => `<button type="button" class="portal-prompt" data-prompt="${esc(prompt)}">${esc(prompt)}</button>`)
     .join('')
   container.querySelectorAll('.portal-prompt').forEach((button) => {
-    button.addEventListener('click', () => runPortalTestDrive(button.dataset.prompt))
+    button?.addEventListener('click', () => runPortalTestDrive(button.dataset.prompt))
   })
 }
 
@@ -551,19 +551,19 @@ function runPortalTestDrive(question) {
 
 function setupPublicPortalInteractions() {
   document.querySelectorAll('.portal-login-action').forEach((button) => {
-    button.addEventListener('click', () => {
+    button?.addEventListener('click', () => {
       history.pushState(null, '', `${location.pathname}${location.search}#login`)
       renderAuth()
     })
   })
-  document.querySelector('#portal-agent-select').addEventListener('change', (event) => {
+  document.querySelector('#portal-agent-select')?.addEventListener('change', (event) => {
     state.publicDemoAgent = event.currentTarget.value
     updatePortalDemoPrompts()
   })
-  document.querySelector('#portal-segment-select').addEventListener('change', (event) => {
+  document.querySelector('#portal-segment-select')?.addEventListener('change', (event) => {
     state.publicDemoSegment = event.currentTarget.value
   })
-  document.querySelector('#portal-testdrive-form').addEventListener('submit', (event) => {
+  document.querySelector('#portal-testdrive-form')?.addEventListener('submit', (event) => {
     event.preventDefault()
     const question = String(new FormData(event.currentTarget).get('question') || '').trim()
     if (question.length < 5) return
@@ -571,7 +571,7 @@ function setupPublicPortalInteractions() {
   })
   updatePortalDemoPrompts()
   document.querySelectorAll('[data-request-type]').forEach((button) => {
-    button.addEventListener('click', () => {
+    button?.addEventListener('click', () => {
       const form = document.querySelector('#public-lead-form')
       form.elements.request_type.value = button.dataset.requestType
       form.querySelector('select[name="source"]').value = button.dataset.requestType === 'Agendamento de visita' ? 'coworking_visit' : 'website_form'
@@ -582,8 +582,8 @@ function setupPublicPortalInteractions() {
       if (button.tagName === 'BUTTON') form.scrollIntoView({ behavior: 'smooth', block: 'start' })
     })
   })
-  document.querySelector('#public-lead-form').elements.segment.addEventListener('change', updatePublicLeadCustomSegmentField)
-  document.querySelector('#public-lead-form').addEventListener('submit', submitPublicLead)
+  document.querySelector('#public-lead-form').elements.segment?.addEventListener('change', updatePublicLeadCustomSegmentField)
+  document.querySelector('#public-lead-form')?.addEventListener('submit', submitPublicLead)
   if ('IntersectionObserver' in window) {
     const observer = new IntersectionObserver((entries) => {
       entries.forEach((entry) => {
@@ -686,7 +686,7 @@ function setupPortalPhotography() {
     spaceGrid.innerHTML = portalSpaceCards.map((space) => `<article class="portal-space-photo-card" data-space-category="${space.category}"><div class="portal-photo-frame"><img src="${unsplashPhoto(space.photo, 900, 600)}" alt="${esc(space.alt)}" loading="lazy"><span class="portal-photo-fallback">${esc(space.fallback)}</span></div><div class="portal-space-photo-copy"><small>${esc(space.eyebrow)}</small><h3>${esc(space.title)}</h3><p>${esc(space.description)}</p><span class="portal-space-details">${esc(space.details)}</span><button type="button" class="button outline" data-request-type="Agendamento de visita">Reservar / Conhecer</button></div></article>`).join('')
     spaceGrid?.insertAdjacentHTML('beforebegin', `<div class="portal-space-filters" role="group" aria-label="Filtrar espaços">${portalSpaceCategories.map(([key, label], index) => `<button type="button" class="portal-space-filter ${index === 0 ? 'active' : ''}" data-space-filter="${key}" aria-pressed="${index === 0}">${label}</button>`).join('')}</div>`)
     document.querySelectorAll('.portal-space-filter').forEach((button) => {
-      button.addEventListener('click', () => {
+      button?.addEventListener('click', () => {
         const filter = button.dataset.spaceFilter
         document.querySelectorAll('.portal-space-filter').forEach((item) => {
           const active = item === button
@@ -728,7 +728,7 @@ function setupPortalPhotography() {
   }
 
   document.querySelectorAll('.portal-photo-frame img, .portal-agent-photo img').forEach((image) => {
-    image.addEventListener('error', () => image.closest('.portal-photo-frame, .portal-agent-photo')?.classList.add('is-fallback'), { once: true })
+    image?.addEventListener('error', () => image.closest('.portal-photo-frame, .portal-agent-photo')?.classList.add('is-fallback'), { once: true })
   })
 }
 
@@ -764,7 +764,7 @@ function renderPasswordRecovery() {
         <form id="password-recovery-form" class="form-stack"><label>Nova senha<input name="password" type="password" minlength="8" autocomplete="new-password" placeholder="Mínimo de 8 caracteres" required></label><label>Confirme a nova senha<input name="password_confirmation" type="password" minlength="8" autocomplete="new-password" placeholder="Digite a senha novamente" required></label><button class="button primary" type="submit">Salvar nova senha</button></form>
       </div></section>
     </main>`
-  document.querySelector('#password-recovery-form').addEventListener('submit', updateRecoveredPassword)
+  document.querySelector('#password-recovery-form')?.addEventListener('submit', updateRecoveredPassword)
 }
 
 async function requestPasswordReset() {
@@ -913,10 +913,10 @@ async function copyInvitationCode() {
 
 function renderEmptyOrg() {
   app.innerHTML = `<main class="empty-layout"><div class="empty-card"><img class="setup-logo" src="/logo-o-escritorio.png" alt="O Escritório"><p class="eyebrow">PRIMEIRO PASSO</p><h1>Vamos organizar sua empresa.</h1><p class="muted">Crie o espaço da organização que será usado para seus contatos, equipe e oportunidades. Se recebeu um convite, aceite-o abaixo.</p><div id="notice" class="notice" hidden></div><form id="org-form" class="form-stack"><label>Nome da empresa ou atividade<input name="name" required minlength="2" maxlength="120" placeholder="Ex.: Faze Consultoria"></label><label>Segmento<select name="segment" id="org-segment">${segments.map(([key, label]) => `<option value="${key}">${label}</option>`).join('')}</select></label><label id="custom-segment-field" hidden>Nome do novo segmento<input name="custom_segment" maxlength="80" placeholder="Ex.: Fotografia e produção audiovisual"></label><button class="button primary" type="submit">Criar espaço de gestão</button></form><div class="join-invite"><h2>Entrar por convite</h2><p>Use o código recebido da pessoa administradora da organização.</p><form id="accept-invite-form" class="form-stack"><label>Código do convite<input name="invite_id" required placeholder="Cole o código de convite"></label><button class="button outline" type="submit">Aceitar convite</button></form></div><button id="logout" class="link-button">Sair da conta</button></div></main>`
-  document.querySelector('#org-segment').addEventListener('change', updateCustomSegmentField)
-  document.querySelector('#org-form').addEventListener('submit', createOrganization)
-  document.querySelector('#accept-invite-form').addEventListener('submit', acceptOrganizationInvite)
-  document.querySelector('#logout').addEventListener('click', () => supabase.auth.signOut())
+  document.querySelector('#org-segment')?.addEventListener('change', updateCustomSegmentField)
+  document.querySelector('#org-form')?.addEventListener('submit', createOrganization)
+  document.querySelector('#accept-invite-form')?.addEventListener('submit', acceptOrganizationInvite)
+  document.querySelector('#logout')?.addEventListener('click', () => supabase.auth.signOut())
 }
 
 async function createOrganization(event) {
@@ -1499,7 +1499,7 @@ function renderWorkspace() {
   shell.classList.toggle('sidebar-collapsed', state.sidebarCollapsed)
   const sideBrand = app.querySelector('.side-brand')
   sideBrand?.insertAdjacentHTML('beforeend', '<button type="button" class="sidebar-toggle" id="sidebar-toggle" aria-label="Recolher menu" aria-expanded="true" title="Recolher menu"><span aria-hidden="true">‹</span></button>')
-  app.querySelector('#sidebar-toggle').addEventListener('click', (event) => {
+  app.querySelector('#sidebar-toggle')?.addEventListener('click', (event) => {
     state.sidebarCollapsed = !state.sidebarCollapsed
     shell.classList.toggle('sidebar-collapsed', state.sidebarCollapsed)
     event.currentTarget.setAttribute('aria-expanded', String(!state.sidebarCollapsed))
@@ -1564,7 +1564,7 @@ function renderWorkspace() {
   setupLeadInteractions(canCreate)
   setupDataInteractions()
   setupAiAssistantInteractions()
-  document.querySelector('#org-select').addEventListener('change', async (event) => {
+  document.querySelector('#org-select')?.addEventListener('change', async (event) => {
     if (event.currentTarget.value === createOrganizationOptionValue) {
       event.currentTarget.value = state.orgId
       openOrganizationCreateDialog()
@@ -1576,124 +1576,124 @@ function renderWorkspace() {
     state.role = state.orgs.find((item) => item.id === state.orgId)?.role || ''
     await refreshWorkspace()
   })
-  document.querySelector('#organization-create-form').addEventListener('submit', createOrganization)
-  document.querySelector('#organization-create-segment').addEventListener('change', updateOrganizationCreateCustomSegmentField)
-  document.querySelector('#close-organization-create').addEventListener('click', closeOrganizationCreateDialog)
-  document.querySelector('#cancel-organization-create').addEventListener('click', closeOrganizationCreateDialog)
-  document.querySelector('#logout').addEventListener('click', () => supabase.auth.signOut())
-  document.querySelector('#new-opportunity').addEventListener('click', () => openOpportunityDialog())
-  document.querySelector('#opportunity-contact').addEventListener('change', updateNewOpportunityContactFields)
-  document.querySelector('#close-dialog').addEventListener('click', closeDialog)
-  document.querySelector('#cancel-dialog').addEventListener('click', closeDialog)
-  document.querySelector('#opportunity-form').addEventListener('submit', saveOpportunity)
-  document.querySelector('#task-form').addEventListener('submit', saveTask)
-  document.querySelector('#close-task-dialog').addEventListener('click', closeTaskDialog)
-  document.querySelector('#cancel-task-dialog').addEventListener('click', closeTaskDialog)
-  document.querySelector('#outcome-form').addEventListener('submit', saveOutcome)
-  document.querySelector('#close-outcome-dialog').addEventListener('click', closeOutcomeDialog)
-  document.querySelector('#cancel-outcome-dialog').addEventListener('click', closeOutcomeDialog)
-  document.querySelector('#outcome-status').addEventListener('change', updateLossReasonVisibility)
-  document.querySelectorAll('.record-outcome').forEach((button) => button.addEventListener('click', () => openOutcomeDialog(button.dataset.id)))
-  document.querySelector('#new-contact').addEventListener('click', () => openContactDialog())
-  document.querySelector('#close-contact-dialog').addEventListener('click', () => { state.pendingQuickSaleContact = false; closeContactDialog() })
-  document.querySelector('#cancel-contact-dialog').addEventListener('click', () => { state.pendingQuickSaleContact = false; closeContactDialog() })
-  document.querySelector('#contact-dialog').addEventListener('close', () => { state.pendingQuickSaleContact = false })
-  document.querySelector('#contact-form').addEventListener('submit', saveContact)
-  document.querySelector('#contact-search').addEventListener('input', filterContacts)
-  document.querySelectorAll('.edit-contact').forEach((button) => button.addEventListener('click', () => openContactDialog(button.dataset.id)))
-  document.querySelector('#new-receivable').addEventListener('click', openReceivableDialog)
-  document.querySelectorAll('.create-receivable-from-opportunity').forEach((button) => button.addEventListener('click', () => openReceivableDialog(button.dataset.id)))
-  document.querySelector('#close-receivable').addEventListener('click', closeReceivableDialog)
-  document.querySelector('#cancel-receivable').addEventListener('click', closeReceivableDialog)
-  document.querySelector('#receivable-form').addEventListener('submit', saveReceivable)
-  document.querySelectorAll('.mark-receivable-paid').forEach((button) => button.addEventListener('click', () => markReceivablePaid(button.dataset.id)))
-  document.querySelectorAll('.view-pix-charge').forEach((button) => button.addEventListener('click', () => {
+  document.querySelector('#organization-create-form')?.addEventListener('submit', createOrganization)
+  document.querySelector('#organization-create-segment')?.addEventListener('change', updateOrganizationCreateCustomSegmentField)
+  document.querySelector('#close-organization-create')?.addEventListener('click', closeOrganizationCreateDialog)
+  document.querySelector('#cancel-organization-create')?.addEventListener('click', closeOrganizationCreateDialog)
+  document.querySelector('#logout')?.addEventListener('click', () => supabase.auth.signOut())
+  document.querySelector('#new-opportunity')?.addEventListener('click', () => openOpportunityDialog())
+  document.querySelector('#opportunity-contact')?.addEventListener('change', updateNewOpportunityContactFields)
+  document.querySelector('#close-dialog')?.addEventListener('click', closeDialog)
+  document.querySelector('#cancel-dialog')?.addEventListener('click', closeDialog)
+  document.querySelector('#opportunity-form')?.addEventListener('submit', saveOpportunity)
+  document.querySelector('#task-form')?.addEventListener('submit', saveTask)
+  document.querySelector('#close-task-dialog')?.addEventListener('click', closeTaskDialog)
+  document.querySelector('#cancel-task-dialog')?.addEventListener('click', closeTaskDialog)
+  document.querySelector('#outcome-form')?.addEventListener('submit', saveOutcome)
+  document.querySelector('#close-outcome-dialog')?.addEventListener('click', closeOutcomeDialog)
+  document.querySelector('#cancel-outcome-dialog')?.addEventListener('click', closeOutcomeDialog)
+  document.querySelector('#outcome-status')?.addEventListener('change', updateLossReasonVisibility)
+  document.querySelectorAll('.record-outcome').forEach((button) => button?.addEventListener('click', () => openOutcomeDialog(button.dataset.id)))
+  document.querySelector('#new-contact')?.addEventListener('click', () => openContactDialog())
+  document.querySelector('#close-contact-dialog')?.addEventListener('click', () => { state.pendingQuickSaleContact = false; closeContactDialog() })
+  document.querySelector('#cancel-contact-dialog')?.addEventListener('click', () => { state.pendingQuickSaleContact = false; closeContactDialog() })
+  document.querySelector('#contact-dialog')?.addEventListener('close', () => { state.pendingQuickSaleContact = false })
+  document.querySelector('#contact-form')?.addEventListener('submit', saveContact)
+  document.querySelector('#contact-search')?.addEventListener('input', filterContacts)
+  document.querySelectorAll('.edit-contact').forEach((button) => button?.addEventListener('click', () => openContactDialog(button.dataset.id)))
+  document.querySelector('#new-receivable')?.addEventListener('click', openReceivableDialog)
+  document.querySelectorAll('.create-receivable-from-opportunity').forEach((button) => button?.addEventListener('click', () => openReceivableDialog(button.dataset.id)))
+  document.querySelector('#close-receivable')?.addEventListener('click', closeReceivableDialog)
+  document.querySelector('#cancel-receivable')?.addEventListener('click', closeReceivableDialog)
+  document.querySelector('#receivable-form')?.addEventListener('submit', saveReceivable)
+  document.querySelectorAll('.mark-receivable-paid').forEach((button) => button?.addEventListener('click', () => markReceivablePaid(button.dataset.id)))
+  document.querySelectorAll('.view-pix-charge').forEach((button) => button?.addEventListener('click', () => {
     const item = state.receivables.find((receivable) => receivable.id === button.dataset.id)
     if (item) void showPixDialog(item)
   }))
-  document.querySelector('#new-quick-sale').addEventListener('click', () => openQuickSaleDialog())
-  document.querySelector('#close-quick-sale').addEventListener('click', closeQuickSaleDialog)
-  document.querySelector('#cancel-quick-sale').addEventListener('click', closeQuickSaleDialog)
-  document.querySelector('#quick-sale-form').addEventListener('submit', saveQuickSale)
-  document.querySelector('#quick-sale-form').elements.payment_method.addEventListener('change', updateQuickSalePaymentFields)
-  document.querySelector('#quick-sale-form').elements.split_type.addEventListener('change', updateQuickSaleSplitFields)
-  document.querySelector('.quick-sale-new-contact').addEventListener('click', () => {
+  document.querySelector('#new-quick-sale')?.addEventListener('click', () => openQuickSaleDialog())
+  document.querySelector('#close-quick-sale')?.addEventListener('click', closeQuickSaleDialog)
+  document.querySelector('#cancel-quick-sale')?.addEventListener('click', closeQuickSaleDialog)
+  document.querySelector('#quick-sale-form')?.addEventListener('submit', saveQuickSale)
+  document.querySelector('#quick-sale-form').elements.payment_method?.addEventListener('change', updateQuickSalePaymentFields)
+  document.querySelector('#quick-sale-form').elements.split_type?.addEventListener('change', updateQuickSaleSplitFields)
+  document.querySelector('.quick-sale-new-contact')?.addEventListener('click', () => {
     state.pendingQuickSaleContact = true
     closeQuickSaleDialog()
     openContactDialog()
   })
   document.querySelector('#organization-pix-form')?.addEventListener('submit', saveOrganizationPixSettings)
-  document.querySelector('#close-pix').addEventListener('click', closePixDialog)
-  document.querySelector('#copy-pix').addEventListener('click', copyPixPayload)
-  document.querySelector('#send-pix-whatsapp').addEventListener('click', sendPixChargeWhatsApp)
-  document.querySelector('#new-payable').addEventListener('click', openPayableDialog)
-  document.querySelector('#close-payable').addEventListener('click', closePayableDialog)
-  document.querySelector('#cancel-payable').addEventListener('click', closePayableDialog)
-  document.querySelector('#payable-form').addEventListener('submit', savePayable)
-  document.querySelectorAll('.mark-payable-paid').forEach((button) => button.addEventListener('click', () => markPayablePaid(button.dataset.id)))
-  document.querySelector('#new-team-invite').addEventListener('click', () => { state.showInviteForm = !state.showInviteForm; renderWorkspace() })
-  document.querySelector('#team-invite-form').addEventListener('submit', createTeamInvite)
-  document.querySelector('#workspace-accept-invite').addEventListener('submit', acceptOrganizationInvite)
+  document.querySelector('#close-pix')?.addEventListener('click', closePixDialog)
+  document.querySelector('#copy-pix')?.addEventListener('click', copyPixPayload)
+  document.querySelector('#send-pix-whatsapp')?.addEventListener('click', sendPixChargeWhatsApp)
+  document.querySelector('#new-payable')?.addEventListener('click', openPayableDialog)
+  document.querySelector('#close-payable')?.addEventListener('click', closePayableDialog)
+  document.querySelector('#cancel-payable')?.addEventListener('click', closePayableDialog)
+  document.querySelector('#payable-form')?.addEventListener('submit', savePayable)
+  document.querySelectorAll('.mark-payable-paid').forEach((button) => button?.addEventListener('click', () => markPayablePaid(button.dataset.id)))
+  document.querySelector('#new-team-invite')?.addEventListener('click', () => { state.showInviteForm = !state.showInviteForm; renderWorkspace() })
+  document.querySelector('#team-invite-form')?.addEventListener('submit', createTeamInvite)
+  document.querySelector('#workspace-accept-invite')?.addEventListener('submit', acceptOrganizationInvite)
   document.querySelector('#copy-invitation')?.addEventListener('click', copyInvitationCode)
-  document.querySelector('#manage-partner-profile').addEventListener('click', openPartnerProfileDialog)
-  document.querySelector('#close-partner-profile').addEventListener('click', closePartnerProfileDialog)
-  document.querySelector('#cancel-partner-profile').addEventListener('click', closePartnerProfileDialog)
-  document.querySelector('#partner-profile-form').addEventListener('submit', savePartnerProfile)
-  document.querySelectorAll('.request-partner').forEach((button) => button.addEventListener('click', () => openPartnerRequestDialog(button.dataset.id)))
-  document.querySelectorAll('.request-catalog-service').forEach((button) => button.addEventListener('click', () => openPartnerRequestDialog(button.dataset.org, button.dataset.need)))
-  document.querySelectorAll('.partner-request-response').forEach((button) => button.addEventListener('click', () => respondToPartnerRequest(button.dataset.id, button.dataset.response)))
-  document.querySelector('#close-partner-request').addEventListener('click', closePartnerRequestDialog)
-  document.querySelector('#cancel-partner-request').addEventListener('click', closePartnerRequestDialog)
-  document.querySelector('#partner-request-form').addEventListener('submit', savePartnerRequest)
-  document.querySelector('#new-resource').addEventListener('click', openResourceDialog)
-  document.querySelector('#close-resource').addEventListener('click', closeResourceDialog)
-  document.querySelector('#cancel-resource').addEventListener('click', closeResourceDialog)
-  document.querySelector('#resource-form').addEventListener('submit', saveResource)
-  document.querySelectorAll('.book-resource').forEach((button) => button.addEventListener('click', () => openReservationDialog(button.dataset.id)))
-  document.querySelector('#close-reservation').addEventListener('click', closeReservationDialog)
-  document.querySelector('#cancel-reservation').addEventListener('click', closeReservationDialog)
-  document.querySelector('#reservation-form').addEventListener('submit', saveReservation)
-  document.querySelector('#reservation-form').addEventListener('input', updateReservationBillingPreview)
-  document.querySelector('#reservation-form').addEventListener('change', updateReservationBillingPreview)
+  document.querySelector('#manage-partner-profile')?.addEventListener('click', openPartnerProfileDialog)
+  document.querySelector('#close-partner-profile')?.addEventListener('click', closePartnerProfileDialog)
+  document.querySelector('#cancel-partner-profile')?.addEventListener('click', closePartnerProfileDialog)
+  document.querySelector('#partner-profile-form')?.addEventListener('submit', savePartnerProfile)
+  document.querySelectorAll('.request-partner').forEach((button) => button?.addEventListener('click', () => openPartnerRequestDialog(button.dataset.id)))
+  document.querySelectorAll('.request-catalog-service').forEach((button) => button?.addEventListener('click', () => openPartnerRequestDialog(button.dataset.org, button.dataset.need)))
+  document.querySelectorAll('.partner-request-response').forEach((button) => button?.addEventListener('click', () => respondToPartnerRequest(button.dataset.id, button.dataset.response)))
+  document.querySelector('#close-partner-request')?.addEventListener('click', closePartnerRequestDialog)
+  document.querySelector('#cancel-partner-request')?.addEventListener('click', closePartnerRequestDialog)
+  document.querySelector('#partner-request-form')?.addEventListener('submit', savePartnerRequest)
+  document.querySelector('#new-resource')?.addEventListener('click', openResourceDialog)
+  document.querySelector('#close-resource')?.addEventListener('click', closeResourceDialog)
+  document.querySelector('#cancel-resource')?.addEventListener('click', closeResourceDialog)
+  document.querySelector('#resource-form')?.addEventListener('submit', saveResource)
+  document.querySelectorAll('.book-resource').forEach((button) => button?.addEventListener('click', () => openReservationDialog(button.dataset.id)))
+  document.querySelector('#close-reservation')?.addEventListener('click', closeReservationDialog)
+  document.querySelector('#cancel-reservation')?.addEventListener('click', closeReservationDialog)
+  document.querySelector('#reservation-form')?.addEventListener('submit', saveReservation)
+  document.querySelector('#reservation-form')?.addEventListener('input', updateReservationBillingPreview)
+  document.querySelector('#reservation-form')?.addEventListener('change', updateReservationBillingPreview)
   document.querySelector('#new-credit-package')?.addEventListener('click', () => openCreditPackageDialog())
-  document.querySelector('#close-credit-package').addEventListener('click', closeCreditPackageDialog)
-  document.querySelector('#cancel-credit-package').addEventListener('click', closeCreditPackageDialog)
-  document.querySelector('#credit-package-form').addEventListener('submit', saveCreditPackage)
-  document.querySelector('#credit-package-form [name="beneficiary_type"]').addEventListener('change', updateCreditPackageBeneficiaryFields)
-  document.querySelectorAll('.renew-credit-package').forEach((button) => button.addEventListener('click', () => openCreditPackageDialog(
+  document.querySelector('#close-credit-package')?.addEventListener('click', closeCreditPackageDialog)
+  document.querySelector('#cancel-credit-package')?.addEventListener('click', closeCreditPackageDialog)
+  document.querySelector('#credit-package-form')?.addEventListener('submit', saveCreditPackage)
+  document.querySelector('#credit-package-form [name="beneficiary_type"]')?.addEventListener('change', updateCreditPackageBeneficiaryFields)
+  document.querySelectorAll('.renew-credit-package').forEach((button) => button?.addEventListener('click', () => openCreditPackageDialog(
     button.dataset.clientId,
     button.dataset.packageName,
     button.dataset.packageId,
     button.dataset.beneficiaryType,
     button.dataset.contactId,
   )))
-  document.querySelector('#close-voucher').addEventListener('click', closeVoucherDialog)
-  document.querySelectorAll('.reservation-voucher').forEach((button) => button.addEventListener('click', () => openVoucherDialog(button.dataset.id)))
-  document.querySelector('#new-service').addEventListener('click', () => openServiceDialog())
-  document.querySelector('#close-service').addEventListener('click', closeServiceDialog)
-  document.querySelector('#cancel-service').addEventListener('click', closeServiceDialog)
-  document.querySelector('#service-form').addEventListener('submit', saveService)
-  document.querySelectorAll('.edit-service').forEach((button) => button.addEventListener('click', () => openServiceDialog(button.dataset.id)))
-  document.querySelectorAll('.toggle-service').forEach((button) => button.addEventListener('click', () => toggleService(button.dataset.id)))
-  document.querySelectorAll('.reservation-status').forEach((select) => select.addEventListener('change', () => updateReservationStatus(select.dataset.id, select.value)))
-  document.querySelectorAll('.reservation-cancel').forEach((button) => button.addEventListener('click', () => cancelReservation(button.dataset.id)))
-  document.querySelectorAll('.stage-select').forEach((select) => select.addEventListener('change', (event) => changeOpportunityStage(event.currentTarget.dataset.id, event.currentTarget.value)))
-  document.querySelectorAll('.add-task').forEach((button) => button.addEventListener('click', () => openTaskDialog(button.dataset.id)))
-  document.querySelectorAll('.complete-task').forEach((button) => button.addEventListener('click', () => completeTask(button.dataset.id)))
+  document.querySelector('#close-voucher')?.addEventListener('click', closeVoucherDialog)
+  document.querySelectorAll('.reservation-voucher').forEach((button) => button?.addEventListener('click', () => openVoucherDialog(button.dataset.id)))
+  document.querySelector('#new-service')?.addEventListener('click', () => openServiceDialog())
+  document.querySelector('#close-service')?.addEventListener('click', closeServiceDialog)
+  document.querySelector('#cancel-service')?.addEventListener('click', closeServiceDialog)
+  document.querySelector('#service-form')?.addEventListener('submit', saveService)
+  document.querySelectorAll('.edit-service').forEach((button) => button?.addEventListener('click', () => openServiceDialog(button.dataset.id)))
+  document.querySelectorAll('.toggle-service').forEach((button) => button?.addEventListener('click', () => toggleService(button.dataset.id)))
+  document.querySelectorAll('.reservation-status').forEach((select) => select?.addEventListener('change', () => updateReservationStatus(select.dataset.id, select.value)))
+  document.querySelectorAll('.reservation-cancel').forEach((button) => button?.addEventListener('click', () => cancelReservation(button.dataset.id)))
+  document.querySelectorAll('.stage-select').forEach((select) => select?.addEventListener('change', (event) => changeOpportunityStage(event.currentTarget.dataset.id, event.currentTarget.value)))
+  document.querySelectorAll('.add-task').forEach((button) => button?.addEventListener('click', () => openTaskDialog(button.dataset.id)))
+  document.querySelectorAll('.complete-task').forEach((button) => button?.addEventListener('click', () => completeTask(button.dataset.id)))
   document.querySelectorAll('.opportunity-card[draggable="true"]').forEach((card) => {
-    card.addEventListener('dragstart', (event) => { event.dataTransfer.setData('text/plain', card.dataset.id); event.dataTransfer.effectAllowed = 'move'; card.classList.add('dragging') })
-    card.addEventListener('dragend', () => card.classList.remove('dragging'))
+    card?.addEventListener('dragstart', (event) => { event.dataTransfer.setData('text/plain', card.dataset.id); event.dataTransfer.effectAllowed = 'move'; card.classList.add('dragging') })
+    card?.addEventListener('dragend', () => card.classList.remove('dragging'))
   })
   document.querySelectorAll('.stage-column').forEach((column) => {
-    column.addEventListener('dragover', (event) => { event.preventDefault(); column.classList.add('drag-over') })
-    column.addEventListener('dragleave', (event) => { if (!column.contains(event.relatedTarget)) column.classList.remove('drag-over') })
-    column.addEventListener('drop', (event) => { event.preventDefault(); column.classList.remove('drag-over'); changeOpportunityStage(event.dataTransfer.getData('text/plain'), column.dataset.stage) })
+    column?.addEventListener('dragover', (event) => { event.preventDefault(); column.classList.add('drag-over') })
+    column?.addEventListener('dragleave', (event) => { if (!column.contains(event.relatedTarget)) column.classList.remove('drag-over') })
+    column?.addEventListener('drop', (event) => { event.preventDefault(); column.classList.remove('drag-over'); changeOpportunityStage(event.dataTransfer.getData('text/plain'), column.dataset.stage) })
   })
-  document.querySelector('#refresh').addEventListener('click', refreshWorkspace)
-  document.querySelectorAll('.nav-item[data-view]').forEach((link) => link.addEventListener('click', (event) => { event.preventDefault(); applyWorkspaceView(link.dataset.view, { pushHistory: true }) }))
-  document.querySelectorAll('.getting-started-open').forEach((button) => button.addEventListener('click', () => applyWorkspaceView(button.dataset.view, { pushHistory: true })))
-  document.querySelectorAll('.operations-alert-open').forEach((button) => button.addEventListener('click', () => applyWorkspaceView(button.dataset.view, { pushHistory: true })))
-  document.querySelectorAll('.new-opportunity-for-contact').forEach((button) => button.addEventListener('click', () => openOpportunityDialog(button.dataset.id)))
+  document.querySelector('#refresh')?.addEventListener('click', refreshWorkspace)
+  document.querySelectorAll('.nav-item[data-view]').forEach((link) => link?.addEventListener('click', (event) => { event.preventDefault(); applyWorkspaceView(link.dataset.view, { pushHistory: true }) }))
+  document.querySelectorAll('.getting-started-open').forEach((button) => button?.addEventListener('click', () => applyWorkspaceView(button.dataset.view, { pushHistory: true })))
+  document.querySelectorAll('.operations-alert-open').forEach((button) => button?.addEventListener('click', () => applyWorkspaceView(button.dataset.view, { pushHistory: true })))
+  document.querySelectorAll('.new-opportunity-for-contact').forEach((button) => button?.addEventListener('click', () => openOpportunityDialog(button.dataset.id)))
 }
 
 function setupWorkspaceViews() {
@@ -1730,13 +1730,13 @@ function setupDashboardChartInteractions() {
 function setupOpportunityFilters() {
   const filters = app.querySelector('.opportunity-record-filters')
   if (!filters) return
-  filters.addEventListener('click', (event) => {
+  filters?.addEventListener('click', (event) => {
     const button = event.target.closest('[data-opportunity-filter]')
     if (!button) return
     state.opportunityQuickFilter = button.dataset.opportunityFilter
     updateOpportunityFilters()
   })
-  filters.querySelector('#opportunity-stage-filter').addEventListener('change', (event) => {
+  filters.querySelector('#opportunity-stage-filter')?.addEventListener('change', (event) => {
     state.opportunityStageFilter = event.currentTarget.value
     state.opportunityQuickFilter = 'stage'
     updateOpportunityFilters()
@@ -1773,21 +1773,21 @@ function updateOpportunityFilters() {
 
 function setupLeadInteractions(canCreate) {
   document.querySelectorAll('[data-close-dialog]').forEach((button) => {
-    button.addEventListener('click', () => document.querySelector(`#${button.dataset.closeDialog}`)?.close())
+    button?.addEventListener('click', () => document.querySelector(`#${button.dataset.closeDialog}`)?.close())
   })
-  document.querySelector('#new-lead').addEventListener('click', openLeadDialog)
-  document.querySelector('#import-leads').addEventListener('click', openLeadImportDialog)
-  document.querySelector('#lead-form').addEventListener('submit', saveLead)
-  document.querySelector('#lead-segment').addEventListener('change', updateLeadCustomSegmentField)
-  document.querySelector('#lead-import-form').addEventListener('submit', importLeads)
-  document.querySelector('#lead-import-form').elements.rows.addEventListener('input', updateLeadImportPreview)
-  document.querySelector('#lead-convert-form').addEventListener('submit', convertLead)
+  document.querySelector('#new-lead')?.addEventListener('click', openLeadDialog)
+  document.querySelector('#import-leads')?.addEventListener('click', openLeadImportDialog)
+  document.querySelector('#lead-form')?.addEventListener('submit', saveLead)
+  document.querySelector('#lead-segment')?.addEventListener('change', updateLeadCustomSegmentField)
+  document.querySelector('#lead-import-form')?.addEventListener('submit', importLeads)
+  document.querySelector('#lead-import-form').elements.rows?.addEventListener('input', updateLeadImportPreview)
+  document.querySelector('#lead-convert-form')?.addEventListener('submit', convertLead)
   const whatsappForm = document.querySelector('#lead-whatsapp-form')
-  whatsappForm.addEventListener('submit', (event) => event.preventDefault())
-  whatsappForm.elements.script.addEventListener('change', updateLeadWhatsAppScript)
-  whatsappForm.elements.message.addEventListener('input', updateLeadWhatsAppLink)
-  whatsappForm.elements.mark_sent.addEventListener('click', markLeadWhatsAppSent)
-  document.querySelector('#lead-whatsapp-open').addEventListener('click', (event) => {
+  whatsappForm?.addEventListener('submit', (event) => event.preventDefault())
+  whatsappForm.elements.script?.addEventListener('change', updateLeadWhatsAppScript)
+  whatsappForm.elements.message?.addEventListener('input', updateLeadWhatsAppLink)
+  whatsappForm.elements.mark_sent?.addEventListener('click', markLeadWhatsAppSent)
+  document.querySelector('#lead-whatsapp-open')?.addEventListener('click', (event) => {
     if (event.currentTarget.dataset.ready !== 'true') {
       event.preventDefault()
       return
@@ -1799,11 +1799,11 @@ function setupLeadInteractions(canCreate) {
     }
   })
   document.querySelectorAll('.copy-public-lead-link').forEach((button) => {
-    button.addEventListener('click', copyPublicLeadLink)
+    button?.addEventListener('click', copyPublicLeadLink)
   })
 
   const search = document.querySelector('#lead-filter-search')
-  if (search) search.addEventListener('input', updateLeadFilters)
+  if (search) search?.addEventListener('input', updateLeadFilters)
   const leadQuickFilters = app.querySelector('.lead-quick-filters')
   leadQuickFilters?.addEventListener('click', (event) => {
     const button = event.target.closest('[data-lead-filter]')
@@ -1811,17 +1811,17 @@ function setupLeadInteractions(canCreate) {
     state.leadQuickFilter = button.dataset.leadFilter
     updateLeadFilters()
   })
-  leadQuickFilters?.querySelector('#lead-quick-stage-filter').addEventListener('change', (event) => {
+  leadQuickFilters?.querySelector('#lead-quick-stage-filter')?.addEventListener('change', (event) => {
     state.leadStageFilter = event.currentTarget.value
     state.leadQuickFilter = 'stage'
     updateLeadFilters()
   })
   document.querySelectorAll('#lead-filter-segment, #lead-filter-source, #lead-filter-temperature, #lead-filter-status')
-    .forEach((select) => select.addEventListener('change', updateLeadFilters))
+    .forEach((select) => select?.addEventListener('change', updateLeadFilters))
 
   const list = document.querySelector('#leads-list')
   if (list) {
-    list.addEventListener('click', (event) => {
+    list?.addEventListener('click', (event) => {
       const button = event.target.closest?.('.lead-action')
       if (!button || button.disabled) return
       if (button.dataset.action === 'whatsapp') openLeadWhatsAppDialog(button.dataset.id)
@@ -1829,14 +1829,14 @@ function setupLeadInteractions(canCreate) {
       if (button.dataset.action === 'convert' && canCreate) openLeadConvertDialog(button.dataset.id)
       if (button.dataset.action === 'forward' && canCreate) openLeadForwardDialog(button.dataset.id)
     })
-    list.addEventListener('change', (event) => {
+    list?.addEventListener('change', (event) => {
       const select = event.target.closest?.('.lead-status-select, .lead-temperature-select')
       if (!select || select.disabled) return
       const field = select.classList.contains('lead-status-select') ? 'status' : 'temperature'
       updateLeadField(select.dataset.id, field, select.value)
     })
   }
-  document.querySelector('#lead-match-results').addEventListener('click', (event) => {
+  document.querySelector('#lead-match-results')?.addEventListener('click', (event) => {
     const button = event.target.closest?.('.partner-recommendation-forward')
     if (!button || button.disabled) return
     document.querySelector('#lead-match-dialog').close()
@@ -1990,9 +1990,9 @@ function setupPartnerMatchingInteractions() {
     )
   }
 
-  filters.addEventListener('input', updateResults)
-  filters.addEventListener('change', updateResults)
-  results.addEventListener('click', (event) => {
+  filters?.addEventListener('input', updateResults)
+  filters?.addEventListener('change', updateResults)
+  results?.addEventListener('click', (event) => {
     const button = event.target.closest?.('.partner-recommendation-forward')
     if (!button || button.disabled) return
     openPartnerRequestDialog(button.dataset.partnerId, button.dataset.needSummary)
@@ -3358,46 +3358,46 @@ function setupAiAssistantInteractions() {
   panel.querySelector('#ai-agent-cancel')?.addEventListener('click', () => closeAiAgentEditor())
   panel.querySelector('#ai-agent-form')?.addEventListener('submit', saveAiAgent)
   panel.querySelectorAll('.ai-agent-edit').forEach((button) => {
-    button.addEventListener('click', () => openAiAgentEditor(button.dataset.id))
+    button?.addEventListener('click', () => openAiAgentEditor(button.dataset.id))
   })
   panel.querySelectorAll('.ai-agent-default').forEach((button) => {
-    button.addEventListener('click', () => setPublicAiAgent(button.dataset.id, button))
+    button?.addEventListener('click', () => setPublicAiAgent(button.dataset.id, button))
   })
-  panel.querySelector('#assistant-record-select').addEventListener('change', (event) => {
+  panel.querySelector('#assistant-record-select')?.addEventListener('change', (event) => {
     const [type, id] = event.currentTarget.value.split(':')
     aiAssistant.selectedRecord = id ? getAiRecord(type, id) : null
     aiAssistant.notice = ''
     updateAiAssistantPanel()
   })
   panel.querySelectorAll('.assistant-action').forEach((button) => {
-    button.addEventListener('click', () => generateAi(button.dataset.aiAction))
+    button?.addEventListener('click', () => generateAi(button.dataset.aiAction))
   })
   panel.querySelectorAll('.assistant-agent').forEach((button) => {
-    button.addEventListener('click', () => {
+    button?.addEventListener('click', () => {
       aiAssistant.agent = button.dataset.aiAgent
       updateAiAssistantPanel()
     })
   })
-  panel.querySelector('#assistant-question-form').addEventListener('submit', (event) => {
+  panel.querySelector('#assistant-question-form')?.addEventListener('submit', (event) => {
     event.preventDefault()
     generateAi('custom')
   })
-  panel.querySelector('#assistant-privacy-confirm').addEventListener('change', (event) => {
+  panel.querySelector('#assistant-privacy-confirm')?.addEventListener('change', (event) => {
     if (!event.currentTarget.checked || !aiAssistant.pendingAction) return
     const action = aiAssistant.pendingAction
     aiAssistant.pendingAction = ''
     void generateAi(action)
   })
-  panel.querySelector('#assistant-context').addEventListener('input', (event) => { aiAssistant.context = event.currentTarget.value })
-  panel.querySelector('#assistant-copy').addEventListener('click', copyAiAssistantResult)
-  panel.querySelector('#assistant-whatsapp').addEventListener('click', sendAiAssistantWhatsApp)
-  panel.querySelector('#assistant-save-notes').addEventListener('click', saveAiAssistantNotes)
-  panel.querySelector('#assistant-notebook-form').addEventListener('submit', saveAiCompanyNotebook)
+  panel.querySelector('#assistant-context')?.addEventListener('input', (event) => { aiAssistant.context = event.currentTarget.value })
+  panel.querySelector('#assistant-copy')?.addEventListener('click', copyAiAssistantResult)
+  panel.querySelector('#assistant-whatsapp')?.addEventListener('click', sendAiAssistantWhatsApp)
+  panel.querySelector('#assistant-save-notes')?.addEventListener('click', saveAiAssistantNotes)
+  panel.querySelector('#assistant-notebook-form')?.addEventListener('submit', saveAiCompanyNotebook)
   panel.querySelectorAll('.assistant-history-item').forEach((button) => {
-    button.addEventListener('click', () => restoreAiAssistantHistory(Number(button.dataset.index)))
+    button?.addEventListener('click', () => restoreAiAssistantHistory(Number(button.dataset.index)))
   })
   document.querySelectorAll('.ai-generate').forEach((button) => {
-    button.addEventListener('click', () => openAiAssistant(button.dataset.recordType, button.dataset.id))
+    button?.addEventListener('click', () => openAiAssistant(button.dataset.recordType, button.dataset.id))
   })
   updateAiAssistantPanel()
 }
@@ -3807,12 +3807,12 @@ function dataPrivacyDialogsContent() {
 }
 function setupDataInteractions() {
   document.querySelectorAll('[data-close-dialog="contact-anonymize-dialog"]').forEach((button) => {
-    button.addEventListener('click', () => document.querySelector('#contact-anonymize-dialog')?.close())
+    button?.addEventListener('click', () => document.querySelector('#contact-anonymize-dialog')?.close())
   })
-  document.querySelector('#export-backup-json').addEventListener('click', exportOrganizationBackup)
-  document.querySelector('#export-backup-csv').addEventListener('click', exportOrganizationCsv)
-  document.querySelector('#contact-anonymize-form').addEventListener('submit', anonymizeContact)
-  document.querySelector('#contacts-list').addEventListener('click', (event) => {
+  document.querySelector('#export-backup-json')?.addEventListener('click', exportOrganizationBackup)
+  document.querySelector('#export-backup-csv')?.addEventListener('click', exportOrganizationCsv)
+  document.querySelector('#contact-anonymize-form')?.addEventListener('submit', anonymizeContact)
+  document.querySelector('#contacts-list')?.addEventListener('click', (event) => {
     const button = event.target.closest?.('.anonymize-contact')
     if (button && !button.disabled) openContactAnonymizationDialog(button.dataset.id)
   })
@@ -4409,7 +4409,7 @@ async function start() {
 
 start()
 
-document.addEventListener('click', (event) => {
+document?.addEventListener('click', (event) => {
   const target = event.target instanceof Element ? event.target : null
   if (!target) return
 
@@ -4442,7 +4442,7 @@ document.addEventListener('click', (event) => {
   }
 })
 
-document.addEventListener('input', (event) => {
+document?.addEventListener('input', (event) => {
   const target = event.target
   if (target instanceof HTMLInputElement && target.id === 'spotlight-input') {
     const q = target.value.toLowerCase().trim()
@@ -4452,7 +4452,7 @@ document.addEventListener('input', (event) => {
   }
 })
 
-document.addEventListener('keydown', (event) => {
+document?.addEventListener('keydown', (event) => {
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault()
     const spotDialog = document.getElementById('spotlight-dialog')
